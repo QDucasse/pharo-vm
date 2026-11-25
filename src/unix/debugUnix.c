@@ -57,6 +57,11 @@ void dumpPrimTraceLog();
 #  define SEGV_CPERR 10
 # endif
 # define RISCV_EBREAK 0x00100073
+/* The word after a gate's ebreak says why it stopped (Cogit>>genJitDomainStop:) */
+# define JITDOMAIN_STOP_MARKER 0x4A440000 /* "JD" */
+# define JITDOMAIN_STOP_STACK_POINTERS 1
+# define JITDOMAIN_STOP_SLOT 2
+# define JITDOMAIN_STOP_RETURNED 3
 # define JITDOMAIN_SIGCONTEXT_MAGIC 0x4A445347 /* "JDSG" */
 /* The extension records' list starts 520 bytes into the FP state, as __riscv_extra_ext_header lays it out */
 # define RISCV_EXT_HEADER_OFFSET 520
@@ -129,13 +134,33 @@ describeJitDomainFault(int sig, siginfo_t *info, ucontext_t *uap)
 
 	if (sig == SIGTRAP) {
 		char *gate = codeEntryNameFor(pc);
+		uint32_t marker;
 		if (!gate || *(uint32_t *)pc != RISCV_EBREAK)
 			return 0;
-		n = snprintf(report, size,
-			"JITDomain: gate %s stopped at %p\n"
-			"\tsp 0x%016lx fp 0x%016lx, stack pages (0x%016lx, 0x%016lx]\n",
-			gate, pc, regs[2], regs[8],
-			(unsigned long)getJitDomainStackZoneBottom(), (unsigned long)getJitDomainStackZoneTop());
+		marker = *(uint32_t *)(pc + 4);
+		switch ((marker & 0xFFFF0000) == JITDOMAIN_STOP_MARKER ? marker & 0xFFFF : 0) {
+		case JITDOMAIN_STOP_STACK_POINTERS:
+			n = snprintf(report, size,
+				"JITDomain: gate %s stopped at %p: stack or frame pointer outside the stack pages\n"
+				"\tsp 0x%016lx fp 0x%016lx, stack pages (0x%016lx, 0x%016lx]\n",
+				gate, pc, regs[2], regs[8],
+				(unsigned long)getJitDomainStackZoneBottom(), (unsigned long)getJitDomainStackZoneTop());
+			break;
+		case JITDOMAIN_STOP_SLOT:
+			n = snprintf(report, size,
+				"JITDomain: gate %s stopped at %p: primitive slot %ld out of the table or empty\n",
+				gate, pc, (long)regs[22]);
+			break;
+		case JITDOMAIN_STOP_RETURNED:
+			n = snprintf(report, size,
+				"JITDomain: gate %s stopped at %p: the C routine it called, which never returns, returned\n",
+				gate, pc);
+			break;
+		default:
+			n = snprintf(report, size,
+				"JITDomain: gate %s stopped at %p, reason unknown (word after the ebreak: 0x%08x)\n",
+				gate, pc, marker);
+		}
 	}
 	else if (sig == SIGSEGV && info->si_code == SEGV_PKUERR) {
 		n = snprintf(report, size,

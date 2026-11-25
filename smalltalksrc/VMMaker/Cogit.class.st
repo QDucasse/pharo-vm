@@ -6442,6 +6442,7 @@ Cogit >> genCheckStackPointersInGate [
 			beqz fp, ok
 		stop:
 			ebreak
+			.word 0x4A440001
 		ok:"
 
 	<option: #JITDOMAIN>
@@ -6458,7 +6459,8 @@ Cogit >> genCheckStackPointersInGate [
 	jumpFPIn := self JumpAbove: 0.
 	self CmpCq: 0 R: FPReg.
 	jumpFPZero := self JumpZero: 0.
-	jumpSPAbove jmpTarget: (jumpFPAbove jmpTarget: (jumpSPBelow jmpTarget: self Stop)).
+	jumpSPAbove jmpTarget: (jumpFPAbove jmpTarget:
+		(jumpSPBelow jmpTarget: (self genJitDomainStop: self jitDomainStopStackPointers))).
 	jumpFPIn jmpTarget: (jumpFPZero jmpTarget: self Label).
 	^ 0
 ]
@@ -6987,6 +6989,19 @@ Cogit >> genInnerPICAbortTrampoline: name [
 		pushLinkReg: false
 		resultReg: NoReg
 		appendOpcodes: true
+]
+
+{ #category : 'jitdomain' }
+Cogit >> genJitDomainStop: reason [
+
+	"Stop, and say why for the crash report: the word after the ebreak, which never executes, holds
+	 jitDomainStopMarker in its high half and reason in its low half (see describeJitDomainFault in debugUnix.c)"
+
+	<option: #JITDOMAIN>
+	| stop |
+	stop := self Stop.
+	self Fill32: (self jitDomainStopMarker bitOr: reason).
+	^ stop
 ]
 
 { #category : 'jitdomain' }
@@ -8949,6 +8964,42 @@ Cogit >> jitDomainStartGate: label [
 	self genReloadVarBaseRegInGate.
 	self genReloadThreadPointerInGate.
 	^ 0
+]
+
+{ #category : 'jitdomain' }
+Cogit >> jitDomainStopMarker [
+
+	"The high half of the word after a gate's ebreak: 'JD'"
+
+	<inline: true>
+	^ 16r4A440000
+]
+
+{ #category : 'jitdomain' }
+Cogit >> jitDomainStopReturned [
+
+	"Reason for genJitDomainStop:: a C routine that never returns did"
+
+	<inline: true>
+	^ 3
+]
+
+{ #category : 'jitdomain' }
+Cogit >> jitDomainStopSlot [
+
+	"Reason for genJitDomainStop:: the primitive slot is out of the table or empty"
+
+	<inline: true>
+	^ 2
+]
+
+{ #category : 'jitdomain' }
+Cogit >> jitDomainStopStackPointers [
+
+	"Reason for genJitDomainStop:: the stack or frame pointer is outside the stack pages"
+
+	<inline: true>
+	^ 1
 ]
 
 { #category : 'jitdomain' }

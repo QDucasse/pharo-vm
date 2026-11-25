@@ -42,6 +42,17 @@ VMRISCV64JITDomainExitTest >> addressesNamed: aString [
 ]
 
 { #category : 'helpers' }
+VMRISCV64JITDomainExitTest >> assertStoppedFor: reason [
+
+	"Machine code stopped at a gate's ebreak, followed by the word that says why"
+
+	| pc |
+	pc := machineSimulator instructionPointerRegisterValue.
+	self assert: (self wordAt: pc) equals: 16r00100073.
+	self assert: (self wordAt: pc + 4) equals: (cogit jitDomainStopMarker bitOr: reason)
+]
+
+{ #category : 'helpers' }
 VMRISCV64JITDomainExitTest >> assertPrimitiveGateStopsOnSlot: slot [
 
 	"The primitive gate stops on slot, forged by machine code: it calls nothing and does not return"
@@ -61,7 +72,7 @@ VMRISCV64JITDomainExitTest >> assertPrimitiveGateStopsOnSlot: slot [
 	"Unicorn reports the ebreak as an invalid instruction"
 	self should: [ self runFromTo: startToEnd ] raise: UnicornError.
 
-	self assert: (self wordAt: machineSimulator instructionPointerRegisterValue) equals: 16r00100073.
+	self assertStoppedFor: cogit jitDomainStopSlot.
 	self assert: machineSimulator receiverRegisterValue equals: 0.
 	self assert: machineSimulator classRegisterValue equals: 0
 ]
@@ -100,7 +111,7 @@ VMRISCV64JITDomainExitTest >> callThunk: thunk withSP: sp fp: fp [
 	[ self runFromTo: startToEnd ]
 		on: UnicornError
 		do: [ :e |
-			self assert: (self wordAt: machineSimulator instructionPointerRegisterValue) equals: 16r00100073.
+			self assertStoppedFor: cogit jitDomainStopStackPointers.
 			self assert: machineSimulator receiverRegisterValue equals: 0.
 			^ false ].
 	self assert: machineSimulator receiverRegisterValue equals: 42.
@@ -301,7 +312,7 @@ VMRISCV64JITDomainExitTest >> testCCallGateThatDoesNotReturnStopsIfTheFunctionRe
 	"Unicorn reports the ebreak as an invalid instruction"
 	self should: [ self runFromTo: startToEnd ] raise: UnicornError.
 
-	self assert: (self wordAt: machineSimulator instructionPointerRegisterValue) equals: 16r00100073.
+	self assertStoppedFor: cogit jitDomainStopReturned.
 	self assert: machineSimulator receiverRegisterValue equals: 42.
 	self assert: machineSimulator classRegisterValue equals: 0
 ]

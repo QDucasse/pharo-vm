@@ -1248,7 +1248,7 @@ SimpleStackBasedCogit >> genCCallGateFor: aRoutine called: trampolineName return
 			 self genGateReturn]
 		ifFalse:
 			[self CallFullRT: aRoutine.
-			 self Stop].
+			 self genJitDomainStop: self jitDomainStopReturned].
 	^ self jitDomainFinishGateAt: gate called: trampolineName label: self jitDomainGateLabel
 ]
 
@@ -1279,6 +1279,7 @@ SimpleStackBasedCogit >> genCallPrimitiveInSlot: slotReg [
 			bnez a, call
 		stop:
 			ebreak
+			.word 0x4A440002
 		call:
 			sd   a, primitiveFunctionPointer
 			jalr ra, a"
@@ -1291,7 +1292,7 @@ SimpleStackBasedCogit >> genCallPrimitiveInSlot: slotReg [
 	self MoveXwr: slotReg R: Arg0Reg R: Arg0Reg.
 	self CmpCq: 0 R: Arg0Reg.
 	jumpFound := self JumpNonZero: 0.
-	jumpOutOfTable jmpTarget: self Stop.
+	jumpOutOfTable jmpTarget: (self genJitDomainStop: self jitDomainStopSlot).
 	jumpFound jmpTarget: (self MoveR: Arg0Reg Aw: coInterpreter primitiveFunctionPointerAddress).
 	self CallR: Arg0Reg.
 	^ 0
