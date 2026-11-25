@@ -45,6 +45,119 @@ void reportStackState(const char *msg, char *date, int printAll, ucontext_t *uap
 void getCrashDumpFilenameInto(char *buf);
 void dumpPrimTraceLog();
 
+#if JITDOMAIN && __linux__ && defined(__riscv)
+/*
+ * Faults raised by the domain checks: a gate rejecting what machine code entered it with (ebreak), an access
+ * to a page whose key the domain may not use (SEGV_PKUERR), or a domain control-flow fault (SEGV_CPERR). Their
+ * report says which check failed and leaves out the Smalltalk stacks: machine code may have written the frames,
+ * and the stack and frame pointers may be the very values a gate rejected.
+ */
+# include <stdint.h>
+# ifndef SEGV_CPERR
+#  define SEGV_CPERR 10
+# endif
+# define RISCV_EBREAK 0x00100073
+# define JITDOMAIN_SIGCONTEXT_MAGIC 0x4A445347 /* "JDSG" */
+/* The extension records' list starts 520 bytes into the FP state, as __riscv_extra_ext_header lays it out */
+# define RISCV_EXT_HEADER_OFFSET 520
+
+struct jitDomainCtxHeader { uint32_t magic; uint32_t size; };
+/* The record the kernel adds to the signal frame of a process with JITDomain on */
+struct jitDomainSignalState { uint64_t curdom; uint64_t dsp; uint64_t dcause; };
+
+extern char *codeEntryNameFor(char *address);
+extern sqInt isPCWithinMethodZone(void *address);
+extern usqIntptr_t getJitDomainStackZoneBottom(void);
+extern usqIntptr_t getJitDomainStackZoneTop(void);
+
+static char jitDomainFaultReport[1024];
+
+static struct jitDomainSignalState *
+jitDomainSignalStateIn(ucontext_t *uap)
+{
+	char *record = (char *)&uap->uc_mcontext.__fpregs + RISCV_EXT_HEADER_OFFSET;
+	int i;
+
+	for (i = 0; i < 16; i++) {
+		struct jitDomainCtxHeader *header = (struct jitDomainCtxHeader *)record;
+		if (header->magic == 0 || header->size < sizeof(*header))
+			return NULL;
+		if (header->magic == JITDOMAIN_SIGCONTEXT_MAGIC
+		 && header->size >= sizeof(*header) + sizeof(struct jitDomainSignalState))
+			return (struct jitDomainSignalState *)(header + 1);
+		record += header->size;
+	}
+	return NULL;
+}
+
+static const char *
+jitDomainCFICauseName(uint64_t dcause)
+{
+	static const char *names[] = {
+		"none",
+		"LPAD: domain entry not landing on a matching domlpad",
+		"DRS: domain return stack push or pop failed",
+		"GATE: domcall into a domain the current one may not call",
+		"DSP: udsp accessed outside DOM0",
+		"DSPRANGE: udsp written outside [dsp, dspbase]" };
+	return dcause < sizeof(names) / sizeof(names[0]) ? names[dcause] : "unknown";
+}
+
+/* Answer the code pc lies in: a trampoline or gate by name, a method, or outside machine code */
+static const char *
+jitDomainCodeAt(char *pc)
+{
+	char *name = codeEntryNameFor(pc);
+
+	if (name)
+		return name;
+	return isPCWithinMethodZone(pc) ? "a machine-code method" : "C code";
+}
+
+/*
+ * If the signal is a domain check's, describe it in jitDomainFaultReport and answer true.
+ */
+static int
+describeJitDomainFault(int sig, siginfo_t *info, ucontext_t *uap)
+{
+	unsigned long *regs = uap->uc_mcontext.__gregs;
+	char *pc = (char *)regs[0];
+	struct jitDomainSignalState *state = jitDomainSignalStateIn(uap);
+	char *report = jitDomainFaultReport;
+	size_t size = sizeof(jitDomainFaultReport);
+	int n;
+
+	if (sig == SIGTRAP) {
+		char *gate = codeEntryNameFor(pc);
+		if (!gate || *(uint32_t *)pc != RISCV_EBREAK)
+			return 0;
+		n = snprintf(report, size,
+			"JITDomain: gate %s stopped at %p\n"
+			"\tsp 0x%016lx fp 0x%016lx, stack pages (0x%016lx, 0x%016lx]\n",
+			gate, pc, regs[2], regs[8],
+			(unsigned long)getJitDomainStackZoneBottom(), (unsigned long)getJitDomainStackZoneTop());
+	}
+	else if (sig == SIGSEGV && info->si_code == SEGV_PKUERR) {
+		n = snprintf(report, size,
+			"JITDomain: domain access fault at %p, page key %u, pc %p in %s\n",
+			info->si_addr, info->si_pkey, pc, jitDomainCodeAt(pc));
+	}
+	else if (sig == SIGSEGV && info->si_code == SEGV_CPERR) {
+		n = snprintf(report, size,
+			"JITDomain: domain control-flow fault, %s, pc %p in %s\n",
+			state ? jitDomainCFICauseName(state->dcause) : "cause unknown (no JITDomain signal record)",
+			pc, jitDomainCodeAt(pc));
+	}
+	else
+		return 0;
+
+	if (state && n > 0 && (size_t)n < size)
+		snprintf(report + n, size - n, "\tdomain %lu, domain return stack pointer 0x%016lx\n",
+			(unsigned long)(state->curdom & 7), (unsigned long)state->dsp);
+	return 1;
+}
+#endif /* JITDOMAIN && __linux__ && __riscv */
+
 void doReport(char* fault, ucontext_t *uap){
 	time_t now = time(NULL);
 	char ctimebuf[32];
@@ -85,6 +198,10 @@ void sigsegv(int sig, siginfo_t *info, ucontext_t *uap)
 {
 	char *fault = strsignal(sig);
 
+#if JITDOMAIN && __linux__ && defined(__riscv)
+	if (describeJitDomainFault(sig, info, uap))
+		fault = "JITDomain fault";
+#endif
 	doReport(fault, uap);
 
 	exit(-1);
@@ -429,6 +546,10 @@ void reportStackState(const char *msg, char *date, int printAll, ucontext_t *uap
 #endif
 
 	fprintf_impl(output,"\n%s%s%s\n\n", msg, date ? " " : "", date ? date : "");
+#if JITDOMAIN && __linux__ && defined(__riscv)
+	if (jitDomainFaultReport[0])
+		fprintf_impl(output, "%s\n", jitDomainFaultReport);
+#endif
 
 #if COGVM
 	/* Do not attempt to report the stack until the VM is initialized!! */
@@ -451,6 +572,11 @@ void reportStackState(const char *msg, char *date, int printAll, ucontext_t *uap
 	backtrace_symbols_fd(addrs, depth + 1, fileno(output));
 #endif
 	
+#if JITDOMAIN && __linux__ && defined(__riscv)
+	if (jitDomainFaultReport[0])
+		fprintf_impl(output, "\nSmalltalk stacks not printed: machine code may have corrupted them.\n");
+	else
+#endif
 	if (runningInVMThread()) {
 		if (!printingStack) {
 #if COGVM
