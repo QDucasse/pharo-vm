@@ -44,6 +44,18 @@ VMRISCV64JITDomainTest >> compileDomainCallee: aDomain label: aLabel [
 ]
 
 { #category : 'helpers' }
+VMRISCV64JITDomainTest >> compileStore: aValue into: anObject [
+
+	"TempReg := anObject; ClassReg := aValue; ordinary store into the second slot; ReceiverResultReg := 7"
+
+	^ self compileWithEnd: [
+		cogit MoveCw: anObject R: TempReg.
+		cogit MoveCq: aValue R: ClassReg.
+		cogit MoveR: ClassReg Mw: 16 r: TempReg.
+		cogit MoveCq: 7 R: ReceiverResultReg ]
+]
+
+{ #category : 'helpers' }
 VMRISCV64JITDomainTest >> compileWithEnd: aBlock [
 
 	| start end |
@@ -58,6 +70,20 @@ VMRISCV64JITDomainTest >> hart [
 ]
 
 { #category : 'helpers' }
+VMRISCV64JITDomainTest >> key: aKey object: anObject [
+
+	self hart key: aKey from: anObject to: anObject + 32
+]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainTest >> keyMethodZone: aKey [
+
+	"Key the code the tests compile and its out-of-line literals, which may lie on the next page"
+
+	self hart key: aKey from: cogit methodZone baseAddress to: cogit methodZone zoneEnd
+]
+
+{ #category : 'helpers' }
 VMRISCV64JITDomainTest >> opcode: aSymbol [
 
 	^ CogOutOfLineLiteralsRiscV64Compiler classPool at: aSymbol
@@ -67,6 +93,18 @@ VMRISCV64JITDomainTest >> opcode: aSymbol [
 VMRISCV64JITDomainTest >> runFromTo: startToEnd [
 
 	machineSimulator startAt: startToEnd key until: startToEnd value timeout: 0 count: 1000
+]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainTest >> runInJITDomainFrom: startToEnd [
+
+	"Run code keyed K3 in the JIT domain, which may read and execute it, with key checks on"
+
+	self keyMethodZone: 3.
+	self hart domain: 1 key: 3 rights: 'rx'.
+	self hart curdom: 1.
+	machineSimulator enableJITDomainKeys.
+	self runFromTo: startToEnd
 ]
 
 { #category : 'helpers' }
@@ -105,6 +143,31 @@ VMRISCV64JITDomainTest >> runUdsp: funct3 rs1: rs1 source: aValue [
 		write: ((ByteArray new: 4) unsignedLongAt: 1 put: word bigEndian: false; yourself)
 		size: 4.
 	self runFromTo: startToEnd
+]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainTest >> should: aBlock faultWithKeyAt: anAddress [
+
+	| fault |
+	fault := nil.
+	aBlock on: JITDomainFault do: [ :e | fault := e ].
+	self assert: fault notNil description: 'no domain access fault'.
+	self assert: fault subcode equals: #KEY.
+	self assert: fault address equals: anAddress.
+	self assert: machineSimulator instructionPointerRegisterValue equals: fault pc.
+	^ fault
+]
+
+{ #category : 'tests - keys' }
+VMRISCV64JITDomainTest >> testAccessToADrsKeyedPageFaultsWhateverTheRights [
+
+	| object |
+	object := self newObjectWithSlots: 2.
+	self key: JITDomainHartState drsKey object: object.
+	self hart domain: 1 key: JITDomainHartState drsKey rights: 'rwx'.
+	self
+		should: [ self runInJITDomainFrom: (self compileStore: 99 into: object) ]
+		faultWithKeyAt: object + 16
 ]
 
 { #category : 'tests - execution' }
@@ -149,12 +212,45 @@ VMRISCV64JITDomainTest >> testDomainCallToAPadWithAnotherLabelFaultsWithLpad [
 	self should: [ self runFromTo: (self compileDomainCallTo: callee domain: 1 label: 4) ] faultWith: #LPAD
 ]
 
+{ #category : 'tests - keys' }
+VMRISCV64JITDomainTest >> testDomainCallToAPadWithoutExecuteRightFaultsWithKey [
+
+	"The fetch of the pad is checked as by the callee domain: the caller (DOM0) may execute the page, the callee
+	 (DOM1) may not"
+
+	| callee caller |
+	callee := self compileDomainCallee: 1 label: 3.
+	caller := self compileDomainCallTo: callee domain: 1 label: 3.
+	self keyMethodZone: 3.
+	self hart domain: 0 key: 3 rights: 'rwx'.
+	self hart domain: 1 key: 3 rights: 'rw'.
+	machineSimulator enableJITDomainKeys.
+	self should: [ self runFromTo: caller ] faultWithKeyAt: callee.
+	self assert: self hart curdom equals: 0
+]
+
 { #category : 'tests - execution' }
 VMRISCV64JITDomainTest >> testDomainCallToCodeWithoutAPadFaultsWithLpad [
 
 	| callee |
 	callee := self compile: [ cogit MoveCq: 42 R: ReceiverResultReg. cogit gen: (self opcode: #DomRet) ] bytecodes: 10.
 	self should: [ self runFromTo: (self compileDomainCallTo: callee domain: 1 label: 0) ] faultWith: #LPAD
+]
+
+{ #category : 'tests - keys' }
+VMRISCV64JITDomainTest >> testDomainCallWithKeysReachesThePadAndComesBack [
+
+	| callee caller |
+	callee := self compileDomainCallee: 1 label: 3.
+	caller := self compileDomainCallTo: callee domain: 1 label: 3.
+	self keyMethodZone: 3.
+	self hart domain: 0 key: 3 rights: 'rwx'.
+	self hart domain: 1 key: 3 rights: 'rx'.
+	machineSimulator enableJITDomainKeys.
+	self runFromTo: caller.
+	self assert: machineSimulator receiverRegisterValue equals: 42.
+	self assert: machineSimulator classRegisterValue equals: 7.
+	self assert: self hart curdom equals: 0
 ]
 
 { #category : 'tests - execution' }
@@ -183,6 +279,20 @@ VMRISCV64JITDomainTest >> testEncodingsMatchTheAssembler [
 	self assert: (backEnd csrRead: 16r8C6 into: 5) equals: 16r8C6022F3
 ]
 
+{ #category : 'tests - keys' }
+VMRISCV64JITDomainTest >> testFetchWithoutExecuteRightFaultsWithKey [
+
+	| startToEnd |
+	startToEnd := self compileWithEnd: [ cogit MoveCq: 42 R: ReceiverResultReg ].
+	self keyMethodZone: 3.
+	self hart domain: 1 key: 3 rights: 'rw'.
+	self hart curdom: 1.
+	machineSimulator receiverRegisterValue: 0.
+	machineSimulator enableJITDomainKeys.
+	self should: [ self runFromTo: startToEnd ] faultWithKeyAt: startToEnd key.
+	self assert: machineSimulator receiverRegisterValue equals: 0
+]
+
 { #category : 'tests - encoding' }
 VMRISCV64JITDomainTest >> testInstructionsAreConcretizedInFourBytes [
 
@@ -199,6 +309,62 @@ VMRISCV64JITDomainTest >> testInstructionsAreConcretizedInFourBytes [
 	self assert: words asArray equals: #( 16r2000205B 16r2033005B 16r0000105B 16r800D350B 16r00BD342B 16r8C629073 16r8C6022F3 )
 ]
 
+{ #category : 'tests - keys' }
+VMRISCV64JITDomainTest >> testKeysAreNotCheckedUntilEnabled [
+
+	"No rights at all, but no hooks either"
+
+	| object |
+	object := self newObjectWithSlots: 2.
+	self key: 1 object: object.
+	self hart curdom: 1.
+	self runFromTo: (self compileStore: 99 into: object).
+	self assert: (memory fetchPointer: 1 ofObject: object) equals: 99
+]
+
+{ #category : 'tests - keys' }
+VMRISCV64JITDomainTest >> testOrdinaryAccessesWithTheRightsRun [
+
+	| object |
+	object := self newObjectWithSlots: 2.
+	self key: 1 object: object.
+	self hart domain: 1 key: 1 rights: 'rw'.
+	self runInJITDomainFrom: (self compileStore: 99 into: object).
+	self assert: (memory fetchPointer: 1 ofObject: object) equals: 99.
+	self assert: machineSimulator receiverRegisterValue equals: 7
+]
+
+{ #category : 'tests - keys' }
+VMRISCV64JITDomainTest >> testOrdinaryStoreToAnUnkeyedPageFaultsWithKey [
+
+	"Pages without a key have key 0 (K_VM), on which the JIT domain has no rights"
+
+	| object |
+	object := self newObjectWithSlots: 2.
+	self
+		should: [ self runInJITDomainFrom: (self compileStore: 99 into: object) ]
+		faultWithKeyAt: object + 16
+]
+
+{ #category : 'tests - keys' }
+VMRISCV64JITDomainTest >> testOrdinaryStoreWithoutWriteRightFaultsWithKeyAndWritesNothing [
+
+	"Unicorn still performs a store its hook stopped: the simulator puts the old bytes back"
+
+	| object before fault |
+	object := self newObjectWithSlots: 2.
+	before := memory fetchPointer: 1 ofObject: object.
+	self key: 1 object: object.
+	self hart domain: 1 key: 1 rights: 'r'.
+	machineSimulator receiverRegisterValue: 0.
+	fault := self
+		should: [ self runInJITDomainFrom: (self compileStore: 99 into: object) ]
+		faultWithKeyAt: object + 16.
+	self assert: ((machineSimulator memoryAt: fault pc readNext: 4) first bitAnd: 16r7F) equals: 16r23.
+	self assert: (memory fetchPointer: 1 ofObject: object) equals: before.
+	self assert: machineSimulator receiverRegisterValue equals: 0
+]
+
 { #category : 'tests - execution' }
 VMRISCV64JITDomainTest >> testPadReachedWithoutDomainCallIsANop [
 
@@ -207,6 +373,25 @@ VMRISCV64JITDomainTest >> testPadReachedWithoutDomainCallIsANop [
 		cogit MoveCq: 42 R: ReceiverResultReg ]).
 	self assert: machineSimulator receiverRegisterValue equals: 42.
 	self assert: self hart curdom equals: 0
+]
+
+{ #category : 'tests - keys' }
+VMRISCV64JITDomainTest >> testTypedAccessesUseTheRightsOfTheTypedTarget [
+
+	"With dtarget[1] = 2, the JIT domain reaches through typed accesses what only DOM2 may access"
+
+	| object |
+	object := self newObjectWithSlots: 2.
+	self key: 2 object: object.
+	self hart domain: 2 key: 2 rights: 'rw'.
+	self hart domain: 1 typedTarget: 2.
+	self runInJITDomainFrom: (self compileWithEnd: [
+		cogit MoveCw: object R: TempReg.
+		cogit MoveCq: 99 R: ClassReg.
+		cogit gen: (self opcode: #MoveRDMwr) operand: ClassReg operand: 16 operand: TempReg.
+		cogit gen: (self opcode: #MoveDMwrR) operand: 16 operand: TempReg operand: ReceiverResultReg ]).
+	self assert: machineSimulator receiverRegisterValue equals: 99.
+	self assert: (memory fetchPointer: 1 ofObject: object) equals: 99
 ]
 
 { #category : 'tests - execution' }
@@ -222,6 +407,25 @@ VMRISCV64JITDomainTest >> testTypedStoreThenTypedLoad [
 	self assert: machineSimulator receiverRegisterValue equals: 99.
 	self assert: (memory fetchPointer: 1 ofObject: object) equals: 99.
 	self assert: (self hart events collect: [ :e | e first ]) asArray equals: #( #typedStore #typedLoad )
+]
+
+{ #category : 'tests - keys' }
+VMRISCV64JITDomainTest >> testTypedStoreWithoutTheRightsOfTheTypedTargetFaultsWithKey [
+
+	"The JIT domain may write the page itself, but its typed accesses are checked as DOM2's"
+
+	| object |
+	object := self newObjectWithSlots: 2.
+	self key: 1 object: object.
+	self hart domain: 1 key: 1 rights: 'rw'.
+	self hart domain: 1 typedTarget: 2.
+	self
+		should: [
+			self runInJITDomainFrom: (self compileWithEnd: [
+				cogit MoveCw: object R: TempReg.
+				cogit MoveCq: 99 R: ClassReg.
+				cogit gen: (self opcode: #MoveRDMwr) operand: ClassReg operand: 16 operand: TempReg ]) ]
+		faultWithKeyAt: object + 16
 ]
 
 { #category : 'tests - execution' }

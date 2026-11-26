@@ -42,6 +42,7 @@ UnicornSimulator >> doStartAt: startAddress until: until timeout: timeout count:
 				stopReason ifNotNil: [
 						error := stopReason.
 						stopReason := nil.
+						self undoStoresOfStoppedInstruction.
 						error signal ].
 
 			"If execution did not stop because of a stop reason, verify the error code,
@@ -145,6 +146,29 @@ UnicornSimulator >> invalidAccessHandler: aFullBlockClosure [
 ]
 
 { #category : 'initialization' }
+UnicornSimulator >> registerCodeHook: aBlock [
+
+	"Evaluate aBlock with the address and size of every instruction before Unicorn executes it. An error in aBlock
+	 stops the emulation and is signalled once Unicorn returns. Each instruction then calls back into Smalltalk: slow"
+
+	| type callback handle |
+	type := UcHookType enumerationDictionary at: #UC_HOOK_CODE.
+	callback := FFICallback
+		signature: #(void (void *uc, uint64 address, uint32 size, void *user_data))
+		block: [ :uc :address :size :userData |
+			[ aBlock value: address value: size ] on: Error do: [ :error |
+				stopReason ifNil: [ stopReason := error freeze ].
+				simulator stop ] ].
+	handle := ByteArray new: Smalltalk wordSize.
+	simulator verifyErrorCode: (simulator addHookOfType: type withCallback: callback forHandle: handle).
+	simulator registerHook: (UcHook new
+		handle: handle;
+		type: type;
+		callback: callback;
+		yourself)
+]
+
+{ #category : 'initialization' }
 UnicornSimulator >> registerHook: aBlock atAddress: anAddress [
 
 	simulator
@@ -158,4 +182,11 @@ UnicornSimulator >> startAt: begin until: until timeout: timeout count: count [
 
 	^ self doStartAt: begin until: until timeout: timeout count: count.
 
+]
+
+{ #category : 'executing' }
+UnicornSimulator >> undoStoresOfStoppedInstruction [
+
+	"A hook stopped the emulation at an instruction. Unicorn does not execute it further, except for its stores,
+	 which still reach memory: subclasses whose hooks stop stores undo them here"
 ]

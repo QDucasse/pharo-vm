@@ -2,7 +2,8 @@ Class {
 	#name : 'UnicornRISCVSimulator',
 	#superclass : 'UnicornSimulator',
 	#instVars : [
-		'jitDomain'
+		'jitDomain',
+		'stoppedStores'
 	],
 	#category : 'VMMakerTests-Unicorn',
 	#package : 'VMMakerTests',
@@ -153,13 +154,55 @@ UnicornRISCVSimulator >> doublePrecisionFloatingPointRegister2 [
 { #category : 'executing' }
 UnicornRISCVSimulator >> emulateRejectedInstructionAfter: anErrorCode [
 
-	"Unicorn does not know JITDomain: emulate its instructions"
+	"Unicorn does not know JITDomain: emulate its instructions. A fault leaves the pc at the instruction it reports,
+	 as a trap does"
 
 	| pc word |
 	(UnicornConstants isOk: anErrorCode) ifTrue: [ ^ false ].
 	pc := self lastExecutedInstructionAddress.
 	word := (self memoryAt: pc readNext: 4) unsignedLongAt: 1 bigEndian: false.
-	^ self jitDomain emulate: word at: pc in: self
+	^ [ self jitDomain emulate: word at: pc in: self ]
+		on: JITDomainFault
+		do: [ :fault |
+			self instructionPointerRegisterValue: fault pc.
+			fault pass ]
+]
+
+{ #category : 'jitdomain' }
+UnicornRISCVSimulator >> enableJITDomainKeys [
+
+	"Check every fetch and every ordinary load and store against the page keys and rights of the hart (spec §5),
+	 with curdom as the effective domain; the hart checks its typed accesses and domcall targets itself.
+	 A failed check stops the emulation at the instruction and signals the fault once Unicorn returns.
+	 The hooks call back into Smalltalk at every instruction and every access: only the tests about keys enable them"
+
+	| read write |
+	self jitDomain enableKeys.
+	stoppedStores := OrderedCollection new.
+	read := UcMemoryAccessType UC_MEM_READ value.
+	write := UcMemoryAccessType UC_MEM_WRITE value.
+	simulator
+		registerInvalidMemoryAccessHook: ((UcHookType enumerationDictionary at: #UC_HOOK_MEM_READ)
+			bitOr: (UcHookType enumerationDictionary at: #UC_HOOK_MEM_WRITE))
+		doing: [ :type :address :size :value | | isWrite fault |
+			isWrite := type value = write.
+			fault := self jitDomain
+				faultForAccessAt: address
+				size: size
+				rights: (isWrite ifTrue: [ 'w' ] ifFalse: [ 'r' ])
+				domain: self jitDomain curdom
+				pc: self instructionPointerRegisterValue.
+			(isWrite and: [ fault notNil or: [ stopReason notNil ] ]) ifTrue: [
+				stoppedStores add: address -> (self memoryAt: address readNext: size) ].
+			fault ifNotNil: [ self stopWith: fault ] ].
+	"For an instruction it cannot decode, such as the JITDomain ones (4 bytes), Unicorn passes a placeholder size"
+	self registerCodeHook: [ :address :size |
+		(self jitDomain
+			faultForAccessAt: address
+			size: ((size = 2 or: [ size = 4 ]) ifTrue: [ size ] ifFalse: [ 4 ])
+			rights: 'x'
+			domain: self jitDomain curdom
+			pc: address) ifNotNil: [ :fault | self stopWith: fault ] ]
 ]
 
 { #category : 'disassembling' }
@@ -743,6 +786,13 @@ UnicornRISCVSimulator >> stackPointerRegister [
 	^ UcRISCVRegisters x2
 ]
 
+{ #category : 'jitdomain' }
+UnicornRISCVSimulator >> stopWith: aFault [
+
+	stopReason ifNil: [ stopReason := aFault ].
+	simulator stop
+]
+
 { #category : 'machine registers' }
 UnicornRISCVSimulator >> t0 [
 
@@ -831,6 +881,14 @@ UnicornRISCVSimulator >> t6: aValue [
 UnicornRISCVSimulator >> temporaryRegister [
 
 	^ UcRISCVRegisters x22
+]
+
+{ #category : 'jitdomain' }
+UnicornRISCVSimulator >> undoStoresOfStoppedInstruction [
+
+	stoppedStores ifNil: [ ^ self ].
+	stoppedStores reverseDo: [ :each | self memoryAt: each key write: each value size: each value size ].
+	stoppedStores removeAll
 ]
 
 { #category : 'accessing' }
