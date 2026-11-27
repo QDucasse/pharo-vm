@@ -5179,7 +5179,8 @@ Cogit >> compileEntry [
 		ifFalse: [ entry := objectRepresentation genGetInlineCacheClassTagFrom: ReceiverResultReg into: TempReg ].
 	self CmpR: ClassReg R: TempReg.
 	self JumpNonZero: sendMiss.
-	noCheckEntry := self Label.
+	"The VM enters the noCheckEntry too (unlinked and super sends)"
+	noCheckEntry := self genEntryPadAfter: self Label.
 	self compileSendTrace ifTrue:
 		[backEnd saveAndRestoreLinkRegAround:
 			[self CallRT: ceTraceLinkedSendTrampoline]]
@@ -6884,6 +6885,44 @@ Cogit >> genEntryPad [
 	^ backEnd genDomainLandingPad: self jitDomainCode label: 0
 ]
 
+{ #category : 'jitdomain' }
+Cogit >> genEntryPadAfter: aLabel [
+
+	"aLabel, just generated, marks an address the VM enters machine code at that is not one of the entries
+	 genEntryPad starts (the noCheckEntry, the stack check a frame resumes at). With JITDOMAIN, start the code
+	 at aLabel with an entry pad too. The pad follows the label rather than replacing it: a map entry applies
+	 to the end of its instruction, and a label has no size, so an annotated label keeps the address the pad
+	 starts at. Answer aLabel."
+
+	<var: #aLabel type: #'AbstractInstruction *'>
+	<returnTypeC: #'AbstractInstruction *'>
+	self cppIf: JITDOMAIN ifTrue: [ self genEntryPad ].
+	^ aLabel
+]
+
+{ #category : 'jitdomain' }
+Cogit >> genEntryPadBefore: thunkAddress called: routineName [
+
+	"Generate in the fixed code area an entry the VM may enter machine code at, which goes on to the thunk at
+	 thunkAddress, and answer its address:
+		domlpad DOM1, 0
+		j thunk
+	 For a thunk the VM installs as a frame's pc (ceCannotResumePC): the thunk itself starts with its auipc."
+
+	<var: #routineName type: #'char *'>
+	<option: #JITDOMAIN>
+	| entryAddress |
+	self enterFixedCodeArea.
+	entryAddress := methodZoneBase.
+	self zeroOpcodeIndex.
+	self genEntryPad.
+	self JumpLong: thunkAddress.
+	self outputInstructionsForGeneratedRuntimeAt: entryAddress.
+	self recordGeneratedRunTime: routineName address: entryAddress.
+	self leaveFixedCodeArea.
+	^ entryAddress
+]
+
 { #category : 'trampoline support' }
 Cogit >> genExternalizePointersForPrimitiveCall [
 	"With JITDOMAIN the primitive gate saves the frame and stack pointers itself (see
@@ -7975,6 +8014,9 @@ Cogit >> generateRunTimeTrampolines [
 	ceCannotResumeTrampoline := self
 		                            genTrampolineFor: #ceCannotResume
 		                            called: 'ceCannotResumeTrampoline'.
+	"A frame pc, never called: the VM enters it when it resumes such a frame"
+	self cppIf: JITDOMAIN ifTrue: [
+		ceCannotResumeTrampoline := self genEntryPadBefore: ceCannotResumeTrampoline called: 'ceCannotResumePC' ].
 	"These two are unusual; they are reached by return instructions."
 	ceBaseFrameReturnTrampoline := self
 		                               genReturnTrampolineFor:

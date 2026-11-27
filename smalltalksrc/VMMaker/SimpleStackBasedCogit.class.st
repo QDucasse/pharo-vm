@@ -369,12 +369,12 @@ SimpleStackBasedCogit >> compileFrameBuild [
 	(coInterpreter canContextSwitchIfActivating: methodObj header: methodHeader)
 		ifTrue:
 			[self JumpBelow: stackOverflowCall.
-			 stackCheckLabel := self Label]
+			 stackCheckLabel := self genEntryPadAfter: self Label]
 		ifFalse:
 			[jumpSkip := self JumpAboveOrEqual: 0.
 			 self MoveCq: 0 R: SendNumArgsReg.
 			 self Jump: stackOverflowCall.
-			 jumpSkip jmpTarget: (stackCheckLabel := self Label)].
+			 jumpSkip jmpTarget: (stackCheckLabel := self genEntryPadAfter: self Label)].
 	self annotateBytecode: stackCheckLabel
 ]
 
@@ -456,7 +456,7 @@ SimpleStackBasedCogit >> compileFullBlockMethodFrameBuild: numCopied [
 	self MoveAw: coInterpreter stackLimitAddress R: TempReg.
 	self CmpR: TempReg R: SPReg. "N.B. FLAGS := SPReg - TempReg"
 	self JumpBelow: stackOverflowCall.
-	stackCheckLabel := (self annotateBytecode: self Label)
+	stackCheckLabel := self genEntryPadAfter: (self annotateBytecode: self Label)
 ]
 
 { #category : 'compile abstract instructions' }

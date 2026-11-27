@@ -119,6 +119,14 @@ VMRISCV64JITDomainExitTest >> callThunk: thunk withSP: sp fp: fp [
 ]
 
 { #category : 'helpers' }
+VMRISCV64JITDomainExitTest >> entryPad [
+
+	"domlpad DOM1, 0: the pad of every address the VM enters machine code at"
+
+	^ cogit backEnd domainLandingPad: cogit jitDomainCode label: 0
+]
+
+{ #category : 'helpers' }
 VMRISCV64JITDomainExitTest >> fakeCFunction: aBlock [
 
 	"Machine code standing for a C function: aBlock's code, then ret. Answer its address."
@@ -159,6 +167,18 @@ VMRISCV64JITDomainExitTest >> hart [
 VMRISCV64JITDomainExitTest >> jitCompilerClass [
 
 	^ StackToRegisterMappingCogit
+]
+
+{ #category : 'methods under test' }
+VMRISCV64JITDomainExitTest >> methodWithABlock [
+
+	^ [ self foo ]
+]
+
+{ #category : 'methods under test' }
+VMRISCV64JITDomainExitTest >> methodWithASend [
+
+	^ self foo
 ]
 
 { #category : 'helpers' }
@@ -349,6 +369,23 @@ VMRISCV64JITDomainExitTest >> testCallThroughGatePassesArgumentsAndResult [
 ]
 
 { #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testCannotResumePCStartsWithAnEntryPadAndGoesToItsThunk [
+
+	"The VM installs ceCannotResumePC as a frame's pc and enters it when it resumes the frame"
+
+	| pc thunk |
+	self generateRunTime.
+	pc := cogit ceCannotResumePC.
+	thunk := (self addressesNamed: 'ceCannotResumeTrampoline') second.
+	self assert: (pc between: cogit jitDomainFixedCodeStart and: cogit methodZoneBase - 1).
+	self assert: (self addressesNamed: 'ceCannotResumePC') equals: { pc }.
+	self assert: (self wordAt: pc) equals: self entryPad.
+
+	machineSimulator startAt: pc until: thunk timeout: 0 count: 100.
+	self assert: machineSimulator instructionPointerRegisterValue equals: thunk
+]
+
+{ #category : 'tests' }
 VMRISCV64JITDomainExitTest >> testCapturedBaseIsTheDomainReturnStackPointer [
 
 	cogit genJitDomainUdspRoutines.
@@ -390,6 +427,23 @@ VMRISCV64JITDomainExitTest >> testEnilopmartsResetTheDomainReturnStack [
 	self hart dsp: self base - 24.
 	self runFromTo: startToEnd.
 	self assert: self hart dsp equals: self base
+]
+
+{ #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testFullBlockStackCheckStartsWithAnEntryPad [
+
+	"A full block's frame is resumed at its stack check too"
+
+	| methodOop blockOop cogBlock |
+	self generateRunTime.
+	cogit computeEntryOffsets; computeFullBlockEntryOffsets.
+	methodOop := self createMethodOopFromHostMethod: self class >> #methodWithABlock.
+	blockOop := self createMethodOopFromHostMethod: (self class >> #methodWithABlock) literals first.
+	"A block's last literal is its outer method"
+	interpreter ultimateLiteralOf: blockOop put: methodOop.
+	cogBlock := cogit cogFullBlockMethod: blockOop numCopied: 0.
+	self assert: cogBlock stackCheckOffset > 0.
+	self assert: (self wordAt: cogBlock asInteger + cogBlock stackCheckOffset) equals: self entryPad
 ]
 
 { #category : 'tests' }
@@ -489,6 +543,22 @@ VMRISCV64JITDomainExitTest >> testMayCallBackPrimitiveGateReturnsThroughTheEnilo
 	self assert: interpreter primitiveFunctionPointer equals: function.
 	self assert: self hart drsDepth equals: 0.
 	self assert: (self hart events detect: [ :e | e first = #domcall ]) last equals: 2
+]
+
+{ #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testMethodEntriesTheVMEntersStartWithAnEntryPad [
+
+	"Besides the checked entry, the VM enters a method at its noCheckEntry (unlinked and super sends), and
+	 resumes its frame at its stack check (after a stack overflow or a process switch)"
+
+	| cogMethod |
+	self generateRunTime.
+	cogit computeEntryOffsets.
+	cogMethod := self jitMethod: (self class >> #methodWithASend).
+	self assert: (self wordAt: cogMethod asInteger + cogit entryOffset) equals: self entryPad.
+	self assert: (self wordAt: cogMethod asInteger + cogit noCheckEntryOffset) equals: self entryPad.
+	self assert: cogMethod stackCheckOffset > 0.
+	self assert: (self wordAt: cogMethod asInteger + cogMethod stackCheckOffset) equals: self entryPad
 ]
 
 { #category : 'tests' }
