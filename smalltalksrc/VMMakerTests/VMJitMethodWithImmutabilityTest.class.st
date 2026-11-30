@@ -12,7 +12,7 @@ Class {
 { #category : 'running' }
 VMJitMethodWithImmutabilityTest >> initialCodeSize [
 
-	^ 32 * 1024
+	^ 32 * 1024 + self jitDomainReservedCodeSize
 ]
 
 { #category : 'initialization' }

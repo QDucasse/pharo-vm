@@ -127,7 +127,7 @@ VMSimpleStackBasedCogitPolymorphicPICTest >> setUp [
 	cogit generatePICPrototype.
 
 	cogit methodZone
-		manageFrom: cogit methodZoneBase
+		manageFrom: self methodZoneStart
 		to: cogit methodZone effectiveLimit.
 
 	"Prepare the methods to put in PICs"

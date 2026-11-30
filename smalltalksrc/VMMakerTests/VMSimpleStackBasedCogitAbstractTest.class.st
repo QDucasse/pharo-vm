@@ -546,11 +546,11 @@ VMSimpleStackBasedCogitAbstractTest >> jitDomain: aBoolean [
 { #category : 'running' }
 VMSimpleStackBasedCogitAbstractTest >> jitDomainReservedCodeSize [
 
-	"With JITDOMAIN the method zone starts after the 16 KB gate area and the fixed code area that follows it
-	 on the next page"
+	"With JITDOMAIN the method zone starts after the 16 KB gate area, the fixed code area that follows it on the
+	 next page, and the page setUpCogMethodEntry leaves after it for thunks"
 
 	^ self jitDomain
-		ifTrue: [ 20 * 1024 ]
+		ifTrue: [ 24 * 1024 ]
 		ifFalse: [ 0 ]
 ]
 
@@ -602,6 +602,17 @@ VMSimpleStackBasedCogitAbstractTest >> memoryClass [
 	^ self wordSize = 4
 		ifTrue: [ Spur32BitCoMemoryManager ]
 		ifFalse: [ Spur64BitCoMemoryManager ]
+]
+
+{ #category : 'running' }
+VMSimpleStackBasedCogitAbstractTest >> methodZoneStart [
+
+	"Where methods go once the run-time is generated: past it, or with JITDOMAIN after the fixed code area (see
+	 setUpCogMethodEntry), where the VM may enter them"
+
+	^ self jitDomain
+		ifTrue: [ cogInitialAddress max: cogit methodZoneBase ]
+		ifFalse: [ cogit methodZoneBase ]
 ]
 
 { #category : 'running' }
@@ -902,7 +913,10 @@ VMSimpleStackBasedCogitAbstractTest >> setUpCogMethodEntry [
 	
 	cogit computeEntryOffsets.
 	
-	cogit methodZone manageFrom: cogit methodZoneBase to: memory getMemoryMap codeZoneEnd.
+	"With JITDOMAIN, start the method zone after the fixed code area, as closeJitDomainGateArea does. Leave a
+	 page of the fixed code area for the thunks of the gates tests generate later, at methodZoneBase."
+	self jitDomain ifTrue: [ cogInitialAddress := cogit fixedCodeCursor + 4096 ].
+	cogit methodZone manageFrom: self methodZoneStart to: memory getMemoryMap codeZoneEnd
 ]
 
 { #category : 'running' }

@@ -163,7 +163,7 @@ VMPrimitiveCallAbstractTest >> setUp [
 	
 	self setUpCogMethodEntry.
 	cogit generatePICPrototype.
-	cogit methodZone manageFrom: cogit methodZoneBase to: cogit methodZone effectiveLimit.
+	cogit methodZone manageFrom: self methodZoneStart to: cogit methodZone effectiveLimit.
 
 	"Initializing the accessor depth table with a value for the first primitive"
 	primitiveAccessorDepthTable := Array new: interpreter primitiveTable size.
@@ -177,6 +177,16 @@ VMPrimitiveCallAbstractTest >> setUp [
 	
 	cogit guardPageSize: cogit class guardPageSize.
 
+]
+
+{ #category : 'running' }
+VMPrimitiveCallAbstractTest >> setUpMethodZoneBaseAtTheMethods [
+
+	"The Cogit walks the methods from methodZoneBase (compaction, following forwarded literals). With JITDOMAIN,
+	 setUp starts the methods after the fixed code area but leaves methodZoneBase in the gate area, for the gates
+	 tests generate later: tests that walk the methods and generate no gate move it to the first method"
+
+	self jitDomain ifTrue: [ cogit methodZoneBase: cogit methodZone baseAddress ]
 ]
 
 { #category : 'running' }

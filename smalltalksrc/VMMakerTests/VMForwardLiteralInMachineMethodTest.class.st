@@ -30,6 +30,13 @@ VMForwardLiteralInMachineMethodTest >> methodWithGlobal [
 	^ Smalltalk
 ]
 
+{ #category : 'running' }
+VMForwardLiteralInMachineMethodTest >> setUp [
+
+	super setUp.
+	self setUpMethodZoneBaseAtTheMethods
+]
+
 { #category : 'tests' }
 VMForwardLiteralInMachineMethodTest >> testForwardLiteralInMethod [
 
