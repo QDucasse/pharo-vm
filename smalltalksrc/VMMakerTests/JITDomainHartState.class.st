@@ -275,12 +275,10 @@ JITDomainHartState >> initialize [
 	pageKeys := Dictionary new.
 	drights := (1 to: 8) collect: [ :i | Array new: 8 withAll: 0 ].
 	dtarget := (0 to: 7) asArray.
-	"dgate as Cog configures it: the VM domain (0) and the JIT domain (1) may call each other, and the VM
-	 domain itself (machine code still runs there when it exits through a gate), nothing else"
+	"dgate as Cog configures it: the VM domain (0) and the JIT domain (1) may call each other, nothing else"
 	gates := (1 to: 8) collect: [ :i | Set new ].
 	self allowCallsFrom: 0 to: 1.
-	self allowCallsFrom: 1 to: 0.
-	self allowCallsFrom: 0 to: 0
+	self allowCallsFrom: 1 to: 0
 ]
 
 { #category : 'emulation' }

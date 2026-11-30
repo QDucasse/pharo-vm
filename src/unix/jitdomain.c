@@ -70,8 +70,7 @@ jitdomainEnable(void)
 	}
 	for (unsigned d = 0; d < JD_NDOMS; d++)
 		m.dtarget |= (uint64_t)d << (3 * d);
-	m.dgate = 1ULL << (8 * JD_DOM_VM + JD_DOM_JIT) | 1ULL << (8 * JD_DOM_JIT + JD_DOM_VM)
-		| 1ULL << (8 * JD_DOM_VM + JD_DOM_VM);
+	m.dgate = 1ULL << (8 * JD_DOM_VM + JD_DOM_JIT) | 1ULL << (8 * JD_DOM_JIT + JD_DOM_VM);
 
 	if (jdPrctl(PR_JITDOMAIN_SET_MATRICES, (unsigned long)&m)) {
 		logError("JITDomain: PR_JITDOMAIN_SET_MATRICES failed (%s)", strerror(errno));
