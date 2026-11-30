@@ -6816,6 +6816,7 @@ Cogit >> genEnilopmartFor: regArg1 and: regArg2OrNone and: regArg3OrNone forCall
 	self PopR: regArg1.
 	self genEnilopmartReturn: forCall.
 	self computeMaximumSizes.
+	methodLabel address: methodZoneBase. "for addressIsInCurrentCompilation:"
 	size := self generateInstructionsAt: methodZoneBase.
 	endAddress := self outputInstructionsAt: methodZoneBase.
 	self assert: methodZoneBase + size = endAddress.
@@ -9115,7 +9116,7 @@ Cogit >> latestContinuationPCFor: descriptor at: pc exts: nExts in: aMethodObj [
 { #category : 'jitdomain' }
 Cogit >> leaveFixedCodeArea [
 
-	"methodLabel is for addressIsInCurrentCompilation:, and the enilopmarts do not set it"
+	"Point methodLabel back at methodZoneBase too, for addressIsInCurrentCompilation:"
 	self cppIf: JITDOMAIN ifTrue: [
 		fixedCodeCursor := methodZoneBase.
 		methodZoneBase := savedMethodZoneBase.
