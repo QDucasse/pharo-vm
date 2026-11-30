@@ -62,6 +62,8 @@ void dumpPrimTraceLog();
 # define JITDOMAIN_STOP_STACK_POINTERS 1
 # define JITDOMAIN_STOP_SLOT 2
 # define JITDOMAIN_STOP_RETURNED 3
+# define JITDOMAIN_STOP_RESUME_TARGET 4
+# define JITDOMAIN_STOP_ENILOPMART_RETURNED 5
 # define JITDOMAIN_SIGCONTEXT_MAGIC 0x4A445347 /* "JDSG" */
 /* The extension records' list starts 520 bytes into the FP state, as __riscv_extra_ext_header lays it out */
 # define RISCV_EXT_HEADER_OFFSET 520
@@ -154,6 +156,16 @@ describeJitDomainFault(int sig, siginfo_t *info, ucontext_t *uap)
 		case JITDOMAIN_STOP_RETURNED:
 			n = snprintf(report, size,
 				"JITDomain: gate %s stopped at %p: the C routine it called, which never returns, returned\n",
+				gate, pc);
+			break;
+		case JITDOMAIN_STOP_RESUME_TARGET:
+			n = snprintf(report, size,
+				"JITDomain: %s stopped at %p: target 0x%016lx is neither an entry nor a return address in machine code\n",
+				gate, pc, regs[22]);
+			break;
+		case JITDOMAIN_STOP_ENILOPMART_RETURNED:
+			n = snprintf(report, size,
+				"JITDomain: enilopmart %s stopped at %p: machine code returned to it\n",
 				gate, pc);
 			break;
 		default:

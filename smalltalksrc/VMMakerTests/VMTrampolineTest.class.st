@@ -68,8 +68,15 @@ VMTrampolineTest >> setUp [
 VMTrampolineTest >> testCallEnilopmartSucceedsExecution [
 
 	| inc baseMethod baseMethodIP ctx page |
+	"With JITDOMAIN the enilopmart enters machine code through the resume stub, which accepts an entry pad in the
+	 fixed code area or the method zone"
+	self jitDomain ifTrue: [
+		cogit allocateOpcodes: 80 bytecodes: 0.
+		cogit genJitDomainResumeStub.
+		cogit methodZone manageFrom: cogit fixedCodeCursor to: memory getMemoryMap codeZoneEnd ].
 	"Add 1 to the receiver result reg as a small integer"
 	inc := self compile: [ 
+		       self jitDomain ifTrue: [ cogit genEntryPad ].
 		       cogit
 			       AddCq: 1 << memory numSmallIntegerTagBits
 			       R: ReceiverResultReg.
@@ -120,6 +127,8 @@ VMTrampolineTest >> testCallEnilopmartSucceedsExecution [
 	interpreter push: (memory integerObjectOf: 2).
 
 	self prepareCall.
+	"The VM runs the enilopmart"
+	self jitDomain ifTrue: [ machineSimulator jitDomain curdom: cogit jitDomainVM ].
 	self runUntilReturn.
 
 	self

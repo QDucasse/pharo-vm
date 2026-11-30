@@ -895,7 +895,10 @@ VMSimpleStackBasedCogitAbstractTest >> setUp [
 	self jitDomain ifTrue: [
 		self setUpDomainReturnStack.
 		interpreter captureJitDomainStackZone.
-		cogit setJitDomainThreadPointer: self vmThreadPointer ]
+		cogit setJitDomainThreadPointer: self vmThreadPointer.
+		"Tests start machine code directly: it runs in the JIT domain. The simulated VM enters the code it runs
+		 itself in the VM domain (see Cogit >> simulateEnilopmart:numArgs: and simulateLeafCallOf:)"
+		machineSimulator jitDomain curdom: cogit jitDomainCode ]
 ]
 
 { #category : 'running' }
@@ -913,8 +916,9 @@ VMSimpleStackBasedCogitAbstractTest >> setUpCogMethodEntry [
 	
 	cogit computeEntryOffsets.
 	
-	"With JITDOMAIN, start the method zone after the fixed code area, as closeJitDomainGateArea does. Leave a
-	 page of the fixed code area for the thunks of the gates tests generate later, at methodZoneBase."
+	"With JITDOMAIN, start the method zone after the fixed code area, as closeJitDomainGateArea does: the VM
+	 enters machine code only there (see Cogit >> genJitDomainResumeStub), not in the gate area. Leave a page
+	 of the fixed code area for the thunks of the gates tests generate later, at methodZoneBase."
 	self jitDomain ifTrue: [ cogInitialAddress := cogit fixedCodeCursor + 4096 ].
 	cogit methodZone manageFrom: self methodZoneStart to: memory getMemoryMap codeZoneEnd
 ]

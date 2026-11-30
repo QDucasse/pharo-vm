@@ -121,7 +121,9 @@ VMRISCV64JITDomainTest >> should: aBlock faultWith: aSubcode [
 VMRISCV64JITDomainTest >> setUp [
 
 	super setUp.
+	"These tests exercise the hart as from reset, in the VM domain, unless they say otherwise"
 	self hart
+		curdom: 0;
 		dspbase: 16r10000;
 		dsp: 16r10000
 ]

@@ -1439,7 +1439,9 @@ StackToRegisterMappingCogit >> genCallPICEnilopmartNumArgs: numArgs [
 		 self PopR: Arg0Reg].
 	self PopR: ReceiverResultReg.
 	backEnd hasLinkRegister ifFalse: [self PushR: SendNumArgsReg]. "retpc"
-	self JumpR: TempReg.
+	self cppIf: JITDOMAIN
+		ifTrue: [ self genEnterMachineCode ]
+		ifFalse: [ self JumpR: TempReg ].
 	self computeMaximumSizes.
 	size := self generateInstructionsAt: methodZoneBase.
 	endAddress := self outputInstructionsAt: methodZoneBase.

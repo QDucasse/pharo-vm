@@ -2,11 +2,11 @@
  * RISC-V JITDomain: turns the extension on for the VM process, through the
  * PR_RISCV_JITDOMAIN prctl.
  *
- * VM code runs in domain 0, generated code in domain 1. For now both have
- * every right on every key, so the domain transitions in generated code are
+ * VM code runs in domain 0, generated code in domain 1: the VM enters it with
+ * a domain call, and it leaves through the gates with domain calls back. For
+ * now both have every right on every key, so the domain transitions are
  * checked (pads, labels, gates, the domain return stack) but no access is
- * restricted yet. Generated code still runs in domain 0 until the VM enters
- * it with domain calls, so its exits are domain calls from 0 to 0.
+ * restricted yet.
  */
 
 #include <errno.h>

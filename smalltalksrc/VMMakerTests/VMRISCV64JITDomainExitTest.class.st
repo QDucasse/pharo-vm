@@ -104,6 +104,8 @@ VMRISCV64JITDomainExitTest >> callThunk: thunk withSP: sp fp: fp [
 
 	| startToEnd |
 	startToEnd := self callThunk: thunk.
+	"Machine code calls the thunk: from the JIT domain, also after a gate stopped in the VM domain"
+	self hart curdom: cogit jitDomainCode.
 	machineSimulator
 		receiverRegisterValue: 0;
 		smalltalkStackPointerRegisterValue: sp;
@@ -116,6 +118,38 @@ VMRISCV64JITDomainExitTest >> callThunk: thunk withSP: sp fp: fp [
 			^ false ].
 	self assert: machineSimulator receiverRegisterValue equals: 42.
 	^ true
+]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainExitTest >> compileResumableCode: aBlock [
+
+	"Compile machine code a frame can be resumed in: a call, then aBlock's code at the return address, then
+	 ClassReg := 7. Answer the return address and the end address. The call is never run."
+
+	| start resume end |
+	start := self compile: [
+		cogit CallRT: cogit jitDomainResumeStub.
+		resume := cogit Label.
+		aBlock value.
+		cogit MoveCq: 7 R: ClassReg.
+		end := cogit Label ] bytecodes: 10.
+	^ resume address -> end address
+]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainExitTest >> enterMachineCodeAt: target until: end [
+
+	"Run ceEnterCogCodePopReceiverReg from the VM domain, as the VM does: it pops the receiver (13) and the
+	 target from the Smalltalk stack and enters machine code at the target through the resume stub"
+
+	| sp |
+	sp := self stackPagesMiddle.
+	memory longAt: sp put: 13.
+	memory longAt: sp + 8 put: target.
+	interpreter stackPointer: sp; framePointer: sp + 32.
+	machineSimulator receiverRegisterValue: 0; classRegisterValue: 0.
+	self hart curdom: cogit jitDomainVM.
+	self runFromTo: (self addressesNamed: 'ceEnterCogCodePopReceiverReg') first -> end
 ]
 
 { #category : 'helpers' }
@@ -418,12 +452,51 @@ VMRISCV64JITDomainExitTest >> testDomainCallWithoutADomainReturnStackFaults [
 ]
 
 { #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testEnilopmartEntersAMethodEntryInTheJITDomain [
+
+	| startToEnd |
+	self generateRunTime.
+	startToEnd := self compileWithEnd: [
+		cogit genEntryPad.
+		cogit MoveCq: 7 R: ClassReg ].
+
+	self enterMachineCodeAt: startToEnd key until: startToEnd value.
+
+	self assert: machineSimulator classRegisterValue equals: 7.
+	self assert: machineSimulator receiverRegisterValue equals: 13.
+	self assert: self hart curdom equals: cogit jitDomainCode
+]
+
+{ #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testEnilopmartResumesAFrameAtAReturnAddressInTheJITDomain [
+
+	"The enilopmart drops the records above the base, then domcalls the resume stub, whose record stays: machine
+	 code never returns to the enilopmart"
+
+	| resumeToEnd |
+	self generateRunTime.
+	resumeToEnd := self compileResumableCode: [ ].
+	self hart dsp: self base - 24.
+
+	self enterMachineCodeAt: resumeToEnd key until: resumeToEnd value.
+
+	self assert: machineSimulator classRegisterValue equals: 7.
+	self assert: machineSimulator receiverRegisterValue equals: 13.
+	self assert: self hart curdom equals: cogit jitDomainCode.
+	self assert: self hart drsDepth equals: 1.
+	self assert: (self hart events detect: [ :e | e first = #domcall ]) allButFirst allButFirst
+		equals: { cogit jitDomainResumeStub. cogit jitDomainVM. cogit jitDomainCode. cogit jitDomainEnterLabel }
+]
+
+{ #category : 'tests' }
 VMRISCV64JITDomainExitTest >> testEnilopmartsResetTheDomainReturnStack [
 
 	"Enilopmarts start by dropping the records left above the base"
 
 	| startToEnd |
 	startToEnd := self compileWithEnd: [ cogit genResetUdspToBase: TempReg ].
+	"Enilopmarts run in the VM domain, the only one that may write udsp"
+	self hart curdom: cogit jitDomainVM.
 	self hart dsp: self base - 24.
 	self runFromTo: startToEnd.
 	self assert: self hart dsp equals: self base
@@ -462,7 +535,7 @@ VMRISCV64JITDomainExitTest >> testGateReturnsThroughItsThunk [
 
 	self assert: machineSimulator receiverRegisterValue equals: 42.
 	self assert: machineSimulator classRegisterValue equals: 7.
-	self assert: self hart curdom equals: 0.
+	self assert: self hart curdom equals: cogit jitDomainCode.
 	self assert: self hart drsDepth equals: 0.
 	self assert: self hart dsp equals: self base
 ]
@@ -514,6 +587,20 @@ VMRISCV64JITDomainExitTest >> testGateStopsOnAStackPointerOutsideTheStackPages [
 	self assert: (self callThunk: thunk withSP: top fp: fp).
 	self deny: (self callThunk: thunk withSP: top + 8 fp: fp).
 	self deny: (self callThunk: thunk withSP: cogit getCStackPointer asInteger fp: fp)
+]
+
+{ #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testMachineCodeReturningToAnEnilopmartStops [
+
+	| resumeToEnd |
+	self generateRunTime.
+	resumeToEnd := self compileResumableCode: [ cogit backEnd genDomainReturn ].
+
+	self should: [ self enterMachineCodeAt: resumeToEnd key until: resumeToEnd value ] raise: UnicornError.
+
+	self assertStoppedFor: cogit jitDomainStopEnilopmartReturned.
+	self assert: self hart curdom equals: cogit jitDomainVM.
+	self assert: machineSimulator classRegisterValue equals: 0
 ]
 
 { #category : 'tests' }
@@ -582,7 +669,7 @@ VMRISCV64JITDomainExitTest >> testPrimitiveGateCallsTheFunctionInItsSlot [
 	self assert: machineSimulator receiverRegisterValue equals: 42.
 	self assert: machineSimulator classRegisterValue equals: 7.
 	self assert: interpreter primitiveFunctionPointer equals: function.
-	self assert: self hart curdom equals: 0.
+	self assert: self hart curdom equals: cogit jitDomainCode.
 	self assert: self hart drsDepth equals: 0.
 	self assert: self hart dsp equals: self base.
 	self assert: (self hart events detect: [ :e | e first = #domcall ]) last equals: 2
@@ -641,6 +728,38 @@ VMRISCV64JITDomainExitTest >> testPrimitiveSlotsAreSharedAndReused [
 	cogit jitDomainForgetPrimitiveFunction: 16r1000.
 	self assert: (cogit jitDomainPrimitiveSlotFor: 16r3000) equals: first.
 	self assert: (cogit jitDomainPrimitiveSlotFor: 16r2000) equals: second
+]
+
+{ #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testResumeStubStopsOnAPadOutsideMachineCode [
+
+	"A context's pc is image-controlled: one pointing at a pad word written in the heap must not be entered"
+
+	| forged end |
+	self generateRunTime.
+	end := (self compileResumableCode: [ ]) value.
+	forged := self stackPagesMiddle + 64.
+	memory long32At: forged put: self entryPad.
+
+	self should: [ self enterMachineCodeAt: forged until: end ] raise: UnicornError.
+
+	self assertStoppedFor: cogit jitDomainStopResumeTarget.
+	self assert: self hart curdom equals: cogit jitDomainCode.
+	self assert: machineSimulator classRegisterValue equals: 0
+]
+
+{ #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testResumeStubStopsOnATargetThatIsNeitherAnEntryNorAReturnAddress [
+
+	| resumeToEnd |
+	self generateRunTime.
+	resumeToEnd := self compileResumableCode: [ cogit MoveCq: 5 R: ClassReg ].
+
+	"The MoveCq: 7 after the MoveCq: 5: neither a pad nor after a call"
+	self should: [ self enterMachineCodeAt: resumeToEnd key + 4 until: resumeToEnd value ] raise: UnicornError.
+
+	self assertStoppedFor: cogit jitDomainStopResumeTarget.
+	self assert: machineSimulator classRegisterValue equals: 0
 ]
 
 { #category : 'tests' }
@@ -704,7 +823,7 @@ VMRISCV64JITDomainExitTest >> testThunkEntersItsGateWithTheCallSiteReturnAddress
 	self assert: machineSimulator linkRegisterValue equals: startToEnd key + 8.
 	self assert: self hart curdom equals: 0.
 	self assert: self hart drsDepth equals: 1.
-	self assert: self hart events last equals: { #domcall. thunk + 8. gate. 0. 0. 1 }
+	self assert: self hart events last equals: { #domcall. thunk + 8. gate. cogit jitDomainCode. 0. 1 }
 ]
 
 { #category : 'tests' }

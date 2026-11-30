@@ -207,6 +207,7 @@ Class {
 		'ceGetUdsp',
 		'ceResetUdsp',
 		'jitDomainUdspBase',
+		'jitDomainResumeStub',
 		'jitDomainStackZoneBottom',
 		'jitDomainStackZoneTop',
 		'jitDomainThreadPointer',
@@ -465,6 +466,7 @@ Cogit class >> declareCVarsIn: aCCodeGenerator [
 		var: #ceGetUdsp declareC: 'usqIntptr_t (*ceGetUdsp)(void)';
 		var: #ceResetUdsp declareC: 'void (*ceResetUdsp)(void)';
 		var: #jitDomainUdspBase type: #usqIntptr_t;
+		var: #jitDomainResumeStub type: #usqIntptr_t;
 		var: #jitDomainStackZoneBottom type: #usqIntptr_t;
 		var: #jitDomainStackZoneTop type: #usqIntptr_t;
 		var: #jitDomainThreadPointer type: #usqIntptr_t;
@@ -6467,6 +6469,19 @@ Cogit >> genCheckStackPointersInGate [
 ]
 
 { #category : 'jitdomain' }
+Cogit >> genEnterMachineCode [
+
+	"End an enilopmart: enter the JIT domain through the resume stub, which checks the target in TempReg and
+	 jumps to it. The link register, which the forCall enilopmarts loaded, is left alone by the domcall. Machine
+	 code never returns to an enilopmart: a domret that comes back here stops."
+
+	<option: #JITDOMAIN>
+	backEnd genDomainCallTo: jitDomainResumeStub domain: self jitDomainCode label: self jitDomainEnterLabel.
+	self genJitDomainStop: self jitDomainStopEnilopmartReturned.
+	^ 0
+]
+
+{ #category : 'jitdomain' }
 Cogit >> genGatePad: label [
 
 	<option: #JITDOMAIN>
@@ -6485,6 +6500,80 @@ Cogit >> genGateReturnPopping: numBytes [
 			backEnd genDomainReturn ]
 		ifFalse: [ self RetN: numBytes ].
 	^ 0
+]
+
+{ #category : 'jitdomain' }
+Cogit >> genJitDomainResumeStub [
+
+	"Generate in the fixed code area the stub every enilopmart enters the JIT domain at, record its address in
+	 jitDomainResumeStub and answer it.
+	 The VM takes the target from data machine code can write (frames, contexts), so the stub only jumps to an
+	 address machine code may be entered at: inside the fixed code area or the method zone, and either an entry
+	 (starting with genEntryPad's pad) or a return address (right after a jalr ra, the only call this backend
+	 emits). Anything else stops. The target is in TempReg; the stub uses Extra0Reg and Extra1Reg, which no
+	 entry expects, and the scratch registers of the backend:
+			# Only an enilopmart's domcall into the JIT domain, with label LBL_ENTER, lands here
+			domlpad 1, LBL_ENTER
+			# The target must be in the fixed code area or the method zone: not in the gate area (the VM's
+			# side) nor outside the code zone
+			li   e0, fixedCodeStart
+			bltu t, e0, stop
+			li   e0, methodZoneLimit
+			bgeu t, e0, stop
+			# An entry: the target starts with the pad genEntryPad emits
+			lw   e0, 0(t)
+			li   e1, domlpad 1, 0
+			beq  e0, e1, go
+			# A return address: the instruction before the target is a jalr ra. Keep its opcode, rd and
+			# funct3, whatever its source register and offset
+			lw   e0, -4(t)
+			andi e0, e0, 0x7FFF
+			li   e1, jalr ra
+			beq  e0, e1, go
+		stop:
+			# Anything else stops, with the reason after the ebreak for the crash report
+			ebreak
+			.word 0x4A440004
+		go:
+			# Already in the JIT domain: a plain jump
+			jr   t"
+
+	<option: #JITDOMAIN>
+	| stub jumpBelow jumpAbove jumpPad jumpCall |
+	self enterFixedCodeArea.
+	stub := methodZoneBase.
+	self zeroOpcodeIndex.
+	"Only an enilopmart's domcall into the JIT domain, with label LBL_ENTER, lands here"
+	backEnd genDomainLandingPad: self jitDomainCode label: self jitDomainEnterLabel.
+	"The target must be in the fixed code area or the method zone: not in the gate area (the VM's side) nor
+	 outside the code zone"
+	self MoveCw: self jitDomainFixedCodeStart R: Extra0Reg.
+	self CmpR: Extra0Reg R: TempReg.
+	jumpBelow := self JumpBelow: 0.
+	self MoveCw: methodZone effectiveLimit R: Extra0Reg.
+	self CmpR: Extra0Reg R: TempReg.
+	jumpAbove := self JumpAboveOrEqual: 0.
+	"An entry: the target starts with the pad genEntryPad emits"
+	self MoveM32: 0 r: TempReg R: Extra0Reg.
+	self MoveCq: (backEnd domainLandingPad: self jitDomainCode label: 0) R: Extra1Reg.
+	self CmpR: Extra1Reg R: Extra0Reg.
+	jumpPad := self JumpZero: 0.
+	"A return address: the instruction before the target is a jalr ra. Keep its opcode, rd and funct3, whatever
+	 its source register and offset"
+	self MoveM32: -4 r: TempReg R: Extra0Reg.
+	self MoveCq: 16r7FFF R: Extra1Reg.
+	self AndR: Extra1Reg R: Extra0Reg.
+	self MoveCq: self jitDomainCallWithLinkRegister R: Extra1Reg.
+	self CmpR: Extra1Reg R: Extra0Reg.
+	jumpCall := self JumpZero: 0.
+	"Anything else stops, with the reason after the ebreak for the crash report. Otherwise, already in the JIT
+	 domain, a plain jump"
+	jumpBelow jmpTarget: (jumpAbove jmpTarget: (self genJitDomainStop: self jitDomainStopResumeTarget)).
+	jumpPad jmpTarget: (jumpCall jmpTarget: (self JumpR: TempReg)).
+	self outputInstructionsForGeneratedRuntimeAt: stub.
+	self recordGeneratedRunTime: 'ceResumeMachineCode' address: stub.
+	self leaveFixedCodeArea.
+	^ jitDomainResumeStub := stub
 ]
 
 { #category : 'jitdomain' }
@@ -6855,8 +6944,14 @@ Cogit >> genEnilopmartReturn: forCall [
 
 	 If forCall and running on a CISC, ret pc must be left on the stack.  If forCall and
 	 running on a RISC, ret pc must be popped into LinkReg.  In either case, target
-	 address must be removed from the stack and jumped/returned to."
+	 address must be removed from the stack and jumped/returned to.
+	 With JITDOMAIN the target goes to TempReg, and the resume stub checks it and jumps to it."
 
+	self cppIf: JITDOMAIN ifTrue: [
+		self PopR: TempReg.
+		forCall ifTrue: [ self PopR: LinkReg ].
+		self genEnterMachineCode.
+		^ 0 ].
 	backEnd hasLinkRegister
 		ifTrue:
 			[forCall
@@ -7756,7 +7851,9 @@ Cogit >> generateCogMethod: selector [
 
 { #category : 'initialization' }
 Cogit >> generateEnilopmarts [
-	"Enilopmarts transfer control from C into machine code (backwards trampolines)."
+	"Enilopmarts transfer control from C into machine code (backwards trampolines).
+	 With JITDOMAIN they enter it through the resume stub, generated first."
+	self cppIf: JITDOMAIN ifTrue: [ self genJitDomainResumeStub ].
 	self cppIf: Debug
 		ifTrue:
 			[realCEEnterCogCodePopReceiverReg :=
@@ -8878,6 +8975,15 @@ Cogit >> isTrampolineArgConstant: n [
 ]
 
 { #category : 'jitdomain' }
+Cogit >> jitDomainCallWithLinkRegister [
+
+	"The low 15 bits of a jalr ra, rs1, offset: opcode 1100111, rd = 1, funct3 = 0"
+
+	<inline: true>
+	^ 16r0E7
+]
+
+{ #category : 'jitdomain' }
 Cogit >> jitDomainCaptureUdspBase [
 
 	"At the start of an execution level: from now on, enilopmarts drop the Domain Return Stack records
@@ -8898,6 +9004,16 @@ Cogit >> jitDomainCode [
 
 	<inline: true>
 	^ 1
+]
+
+{ #category : 'jitdomain' }
+Cogit >> jitDomainEnterLabel [
+
+	"The label of the resume stub's landing pad: the VM enters machine code only through an enilopmart's domcall
+	 with it"
+
+	<inline: true>
+	^ 3
 ]
 
 { #category : 'jitdomain' }
@@ -8979,6 +9095,13 @@ Cogit >> jitDomainResetUdsp [
 ]
 
 { #category : 'jitdomain' }
+Cogit >> jitDomainResumeStub [
+
+	<doNotGenerate>
+	^ jitDomainResumeStub
+]
+
+{ #category : 'jitdomain' }
 Cogit >> jitDomainStackZoneBottomAddress [
 
 	<returnTypeC: #usqInt>
@@ -9010,12 +9133,31 @@ Cogit >> jitDomainStartGate: label [
 ]
 
 { #category : 'jitdomain' }
+Cogit >> jitDomainStopEnilopmartReturned [
+
+	"Reason for genJitDomainStop:: machine code returned to an enilopmart with a domret"
+
+	<inline: true>
+	^ 5
+]
+
+{ #category : 'jitdomain' }
 Cogit >> jitDomainStopMarker [
 
 	"The high half of the word after a gate's ebreak: 'JD'"
 
 	<inline: true>
 	^ 16r4A440000
+]
+
+{ #category : 'jitdomain' }
+Cogit >> jitDomainStopResumeTarget [
+
+	"Reason for genJitDomainStop:: the resume stub was asked to enter machine code at an address that is neither
+	 an entry nor a return address in machine code"
+
+	<inline: true>
+	^ 4
 ]
 
 { #category : 'jitdomain' }
@@ -12046,6 +12188,8 @@ Cogit >> simulateEnilopmart: enilopmartAddress numArgs: n [
 	"As a convenience for stack printing, nil localFP so we know we're in machine code."
 	(printInstructions or: [printRegisters]) ifTrue:
 		[coInterpreter printExternalHeadFrame].
+	"The VM runs the enilopmart in its own domain"
+	self simulateInVMDomain.
 	processor
 		smashRegistersWithValuesFrom: 16r80000000 by: objectMemory wordSize;
 		simulateLeafCallOf: enilopmartAddress
@@ -12068,11 +12212,35 @@ Cogit >> simulateFPInUse: aBoolean [
 ]
 
 { #category : 'simulation only' }
+Cogit >> simulateInDomain: aDomainOrNil [
+
+	"With JITDOMAIN, make the simulated hart run in aDomainOrNil (see simulateInVMDomain)"
+
+	<doNotGenerate>
+	aDomainOrNil ifNotNil: [ processor machineSimulator jitDomain curdom: aDomainOrNil ]
+]
+
+{ #category : 'simulation only' }
+Cogit >> simulateInVMDomain [
+
+	"With JITDOMAIN, make the simulated hart run in the VM domain, as the VM does when it runs code it
+	 generated for itself, and answer the domain it ran in before (nil without JITDOMAIN)"
+
+	<doNotGenerate>
+	| hart domain |
+	JITDOMAIN ifFalse: [ ^ nil ].
+	hart := processor machineSimulator jitDomain.
+	domain := hart curdom.
+	hart curdom: self jitDomainVM.
+	^ domain
+]
+
+{ #category : 'simulation only' }
 Cogit >> simulateLeafCallOf: someFunction [
 	"Simulate execution of machine code that leaf-calls someFunction,
 	 answering the result returned by someFunction."
 	<doNotGenerate>
-	| spOnEntry |
+	| spOnEntry domain |
 	self recordRegisters.
 
 	spOnEntry := processor sp.
@@ -12085,7 +12253,9 @@ Cogit >> simulateLeafCallOf: someFunction [
 	singleStep 
 		ifTrue: [ self notYetImplemented ].
 		
-	processor runUntil: 16rBADF00D0.
+	"The VM runs the routines it calls (ceGetUdsp, ...) in its own domain"
+	domain := self simulateInVMDomain.
+	[ processor runUntil: 16rBADF00D0 ] ensure: [ self simulateInDomain: domain ].
 
 	self assert: processor sp = spOnEntry.
 	self assert: processor pc = 16rBADF00D0.
