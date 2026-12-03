@@ -370,6 +370,16 @@ CoInterpreter class >> isNonArgumentImplicitReceiverVariableName: aString [
 ]
 
 { #category : 'translation' }
+CoInterpreter class >> jitDomainGlobalNames [
+	"The globals machine code reads or writes, which go on a page of their own under JITDOMAIN. Machine code
+	 writes the first five; it only reads stackLimit and nextProfileTick. Every other global it reaches is
+	 only used by the gates and the enilopmarts, which run in the VM domain."
+
+	^ #( 'freeStart' 'primFailCode' 'instructionPointer' 'argumentCount' 'newMethod' 'stackLimit'
+	     'nextProfileTick' )
+]
+
+{ #category : 'translation' }
 CoInterpreter class >> mustBeGlobalAndExport: var [
 	"Answer if a variable must be global and exported.  Used for inst vars that are accessed from VM support code."
 
@@ -4948,7 +4958,7 @@ CoInterpreter >> slowPrimitiveResponse [
 CoInterpreter >> stackLimitAddress [
 	<api>
 	<returnTypeC: #usqInt>
-	^self cCode: '(usqInt)&GIV(stackLimit)'
+	^self cCode: [(self addressOf: stackLimit) asUnsignedInteger]
 		  inSmalltalk: [cogit simulatedVariableAddress: #stackLimitFromMachineCode in: self]
 ]
 
@@ -5096,10 +5106,15 @@ CoInterpreter >> validInstructionPointer: instrPointer inMethod: aMethod framePo
 
 { #category : 'cog jit support' }
 CoInterpreter >> varBaseAddress [
+	"Under JITDOMAIN, the end of the page of jitDomainGlobals (see CoInterpreter class >> jitDomainGlobalNames):
+	 machine code reaches them at negative offsets from VarBaseReg, and nothing else of the VM's"
 	<api>
 	<returnTypeC: #usqInt>
-	^self cCode: [(self addressOf: stackPointer) asUnsignedInteger - 16r40]
-		inSmalltalk: [cogit fakeVarBaseAddress]
+	self cppIf: JITDOMAIN
+		ifTrue: [^self cCode: '(usqInt)&jitDomainGlobals + sizeof(jitDomainGlobals)'
+					inSmalltalk: [cogit fakeVarBaseAddress]]
+		ifFalse: [^self cCode: [(self addressOf: stackPointer) asUnsignedInteger - 16r40]
+					inSmalltalk: [cogit fakeVarBaseAddress]]
 ]
 
 { #category : 'frame access' }

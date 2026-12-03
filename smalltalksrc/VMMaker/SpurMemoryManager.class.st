@@ -6052,8 +6052,10 @@ SpurMemoryManager >> freeSpaceCharacterisation [
 
 { #category : 'accessing' }
 SpurMemoryManager >> freeStart [
-	"This is a horrible hack and only works because C macros are generated after Interpreter variables."
-	<cmacro: '() GIV(freeStart)'>
+	"This is a horrible hack and only works because C macros are generated after Interpreter variables.
+	 JG(freeStart) names the field of jitDomainGlobals under JITDOMAIN, and is GIV(freeStart) otherwise
+	 (see CCodeGeneratorGlobalStructure >> emitJitDomainGlobalsOn:)"
+	<cmacro: '() JG(freeStart)'>
 	^freeStart
 ]
 

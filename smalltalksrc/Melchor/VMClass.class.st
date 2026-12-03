@@ -252,6 +252,14 @@ VMClass class >> isSpurMemoryManagerClass [
 	^ false
 ]
 
+{ #category : 'translation' }
+VMClass class >> jitDomainGlobalNames [
+	"Answer the names of the variables that, under JITDOMAIN, go on a page of their own that machine code reaches
+	 through VarBaseReg (see CCodeGeneratorGlobalStructure >> emitJitDomainGlobalsOn:)"
+
+	^ #()
+]
+
 { #category : 'accessing' }
 VMClass class >> memoryManagerVersion [ 
 	^ self subclassResponsibility

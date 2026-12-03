@@ -8,7 +8,8 @@ Class {
 	#superclass : 'MLVMCCodeGenerator',
 	#instVars : [
 		'localStructDef',
-		'structDefDefine'
+		'structDefDefine',
+		'jitDomainGlobalNames'
 	],
 	#category : 'Melchor',
 	#package : 'Melchor'
@@ -116,6 +117,8 @@ CCodeGeneratorGlobalStructure >> emitCVariablesOn: aStream [
 					ifFalse: [nonstruct].
 		decl := variableDeclarations at: varString ifAbsent: ['sqInt ' , varString].
 			(decl beginsWith: 'implicit') ifFalse: [
+				(self isJitDomainGlobalName: varString) ifTrue: [
+					target nextPutAll: '#if !JITDOMAIN'; cr ].
 				decl first == $# "support cgen var: #bytecodeSetSelector declareC: '#define bytecodeSetSelector 0' hack"
 					ifTrue:
 						[target nextPutAll: decl; cr]
@@ -129,7 +132,9 @@ CCodeGeneratorGlobalStructure >> emitCVariablesOn: aStream [
 							ifFalse:
 								[(self vmClass mustBeGlobalAndExport: varString) ifFalse:
 									[target nextPutAll: (inStruct ifTrue: ['_iss '] ifFalse: ['static '])]].
-						target nextPutAll: decl; nextPut: $;; cr]
+						target nextPutAll: decl; nextPut: $;; cr].
+				(self isJitDomainGlobalName: varString) ifTrue: [
+					target nextPutAll: '#endif'; cr ]
 			]
 		].
 	structure
@@ -162,10 +167,43 @@ CCodeGeneratorGlobalStructure >> emitCVariablesOn: aStream [
 		nextPutAll: '#endif'; cr;
 		nextPutAll: '#endif'; cr.
 
+	self emitJitDomainGlobalsOn: aStream.
 	aStream
 		nextPutAll: structure contents;
 		nextPutAll: nonstruct contents;
 		cr
+]
+
+{ #category : 'C code generator' }
+CCodeGeneratorGlobalStructure >> emitJitDomainGlobalsOn: aStream [
+	"Under JITDOMAIN, emit the variables of jitDomainGlobalNames as the fields of one struct at the end of a
+	 page of its own, so that the page can get a key of its own and VarBaseReg, set to the end of the page,
+	 reaches them at negative offsets. JG(v) names such a variable, see returnPrefixFromVariable:. Without
+	 JITDOMAIN they stay where emitCVariablesOn: puts them and JG(v) is GIV(v)."
+
+	| names |
+	names := self jitDomainGlobalNames select: [ :name | variables includes: name ].
+	names isEmpty ifTrue: [ ^ self ].
+	aStream
+		nextPutAll: '#if JITDOMAIN'; cr;
+		nextPutAll: '# define JITDOMAIN_GLOBALS_PAGE_SIZE 4096'; cr;
+		nextPutAll: 'struct jitDomainGlobalFields {'; cr.
+	names do: [ :name | | decl |
+		decl := variableDeclarations at: name ifAbsent: [ 'sqInt ' , name ].
+		((decl beginsWith: '#') or: [ (decl includes: $=) or: [ decl beginsWith: 'implicit' ] ]) ifTrue: [
+			self error: 'JITDomain global ' , name , ' needs a plain declaration, not ' , decl ].
+		aStream tab; nextPutAll: decl; nextPut: $;; cr ].
+	aStream
+		nextPutAll: '};'; cr;
+		nextPutAll: 'static struct {'; cr;
+		tab; nextPutAll: 'char padding[JITDOMAIN_GLOBALS_PAGE_SIZE - sizeof(struct jitDomainGlobalFields)];'; cr;
+		tab; nextPutAll: 'struct jitDomainGlobalFields fields;'; cr;
+		nextPutAll: '} jitDomainGlobals __attribute__((aligned(JITDOMAIN_GLOBALS_PAGE_SIZE)));'; cr;
+		nextPutAll: '_Static_assert(sizeof(jitDomainGlobals) == JITDOMAIN_GLOBALS_PAGE_SIZE, "jitDomainGlobals fills one page");'; cr;
+		nextPutAll: '# define JG(v) (jitDomainGlobals.fields.v)'; cr;
+		nextPutAll: '#else'; cr;
+		nextPutAll: '# define JG(v) GIV(v)'; cr;
+		nextPutAll: '#endif'; cr
 ]
 
 { #category : 'C code generator' }
@@ -316,6 +354,28 @@ CCodeGeneratorGlobalStructure >> isGlobalStructureBuild [
 ]
 
 { #category : 'C code generator' }
+CCodeGeneratorGlobalStructure >> isJitDomainGlobalName: aName [
+
+	^ self jitDomainGlobalNames includes: aName asString
+]
+
+{ #category : 'accessing' }
+CCodeGeneratorGlobalStructure >> jitDomainGlobalNames [
+	"See emitJitDomainGlobalsOn:"
+
+	^ jitDomainGlobalNames ifNil: [
+		  jitDomainGlobalNames := self vmClass
+			  ifNil: [ #() ]
+			  ifNotNil: [ :class | class jitDomainGlobalNames collect: [ :name | name asString ] ] ]
+]
+
+{ #category : 'accessing' }
+CCodeGeneratorGlobalStructure >> jitDomainGlobalNames: aCollection [
+
+	jitDomainGlobalNames := aCollection collect: [ :name | name asString ]
+]
+
+{ #category : 'C code generator' }
 CCodeGeneratorGlobalStructure >> placeInStructure: var [
 	"See if we should put this array into a structure.
 	The variables listed are hardcoded as C in the interpreter thus they don't get resolved via TVariableNode logic.
@@ -333,6 +393,8 @@ CCodeGeneratorGlobalStructure >> placeInStructure: var [
 
 { #category : 'C code generator' }
 CCodeGeneratorGlobalStructure >> returnPrefixFromVariable: aName [
+	((variables includes: aName) and: [ self isJitDomainGlobalName: aName ]) ifTrue: [
+		^ 'JG(' , aName , ')' ].
 	^((variables includes: aName)
 	   and: [self placeInStructure: aName])
 		ifTrue: ['GIV(',aName,')']
