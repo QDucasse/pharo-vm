@@ -537,7 +537,7 @@ SimpleStackBasedCogit >> compileInterpreterPrimitive: primitiveRoutine flags: fl
 		cogPrimitiveCallState continuePostSampleNonPrim: self Label].
 
 	"Old full prim trace is in VMMaker-eem.550 and prior"
-	self recordPrimTrace ifTrue:
+	self recordPrimTraceInMachineCode ifTrue:
 		[self genFastPrimTraceUsing: ClassReg and: SendNumArgsReg].
 
 	"Clear the primFailCode and set argumentCount"
@@ -685,7 +685,7 @@ SimpleStackBasedCogit >> compileInterpreterPrimitiveMayCallBack: primitiveRoutin
 		cogPrimitiveCallState continuePostSampleNonPrim: self Label].
 
 	"Old full prim trace is in VMMaker-eem.550 and prior"
-	self recordPrimTrace ifTrue:
+	self recordPrimTraceInMachineCode ifTrue:
 		[self genFastPrimTraceUsing: ClassReg and: SendNumArgsReg].
 
 	"Clear the primFailCode and set argumentCount"

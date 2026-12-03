@@ -73,7 +73,10 @@ VMJITPrimitiveCallingTest >> testCallingNamedPrimitivesTakingTracesHasATraceForT
 		arguments: {memory integerObjectOf: 2}
 		returnAddress: callerAddress.
 	
-	self assert: (interpreter primTraceLog at: 1) equals: callingMethod selector
+	"Under JITDOMAIN, machine code does not record the trace (see Cogit >> recordPrimTraceInMachineCode)"
+	self
+		assert: (interpreter primTraceLog at: 1)
+		equals: (self jitDomain ifTrue: [ 0 ] ifFalse: [ callingMethod selector ])
 ]
 
 { #category : 'tests - with tracing' }
@@ -235,7 +238,10 @@ VMJITPrimitiveCallingTest >> testCallingPrimitivesTakingTracesHasATraceForThePri
 		arguments: {memory integerObjectOf: 2}
 		returnAddress: callerAddress.
 	
-	self assert: (interpreter primTraceLog at: 1) equals: callingMethod selector
+	"Under JITDOMAIN, machine code does not record the trace (see Cogit >> recordPrimTraceInMachineCode)"
+	self
+		assert: (interpreter primTraceLog at: 1)
+		equals: (self jitDomain ifTrue: [ 0 ] ifFalse: [ callingMethod selector ])
 ]
 
 { #category : 'tests - with tracing' }

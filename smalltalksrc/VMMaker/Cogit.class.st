@@ -3965,6 +3965,23 @@ Cogit >> ceStoreCheckTrampoline: anAddress [
 
 ]
 
+{ #category : 'jitdomain' }
+Cogit >> checkAccessByAddressTo: anAddress at: instructionAddress [
+
+	"The instruction at instructionAddress accesses anAddress through a literal, as it lies out of VarBaseReg's
+	 reach: a variable of the VM. With JITDOMAIN, only the gate area, which runs in the VM domain, may; the
+	 rest of the code zone runs in the JIT domain, whose rights on the VM's memory are none. Stop if it would.
+	 Simulation only: in the real VM, the protection keys fault on such an access."
+
+	<inline: true>
+	<var: #anAddress type: #usqInt>
+	<var: #instructionAddress type: #usqInt>
+	self cCode: [] inSmalltalk: [
+		self cppIf: JITDOMAIN ifTrue: [
+			(self isInJitDomainGateArea: instructionAddress) ifFalse: [
+				self error: 'JITDomain: machine code reaches a variable of the VM by its address' ] ] ]
+]
+
 { #category : 'debugging' }
 Cogit >> checkAssertsEnabledInCogit [
 	<api>
@@ -11534,6 +11551,16 @@ Cogit >> recordPrimTraceFunc [
 	"This one for C support code."
 	<api>
 	^self recordPrimTrace
+]
+
+{ #category : 'debugging' }
+Cogit >> recordPrimTraceInMachineCode [
+	"Answer whether machine code records the primitives it calls in the primitive trace. The trace is in the
+	 VM's variables, which machine code cannot reach under JITDOMAIN: there it does not, and the trace keeps
+	 only what the VM records itself (see CoInterpreter >> fastLogPrim:)"
+	<inline: false>
+	self cppIf: JITDOMAIN ifTrue: [ ^ false ].
+	^ self recordPrimTrace
 ]
 
 { #category : 'simulation only' }

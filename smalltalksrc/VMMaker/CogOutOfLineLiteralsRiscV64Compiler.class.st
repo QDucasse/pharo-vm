@@ -2639,6 +2639,7 @@ CogOutOfLineLiteralsRiscV64Compiler >> concretizeMoveAbR [
 		^ machineCodeSize := 4 ].
 
 	"Use the provided literal"
+	cogit checkAccessByAddressTo: srcAddr at: address.
 	instrOffset := self loadLiteralInRegister: ConcreteIPReg.
 
 	self machineCodeAt: instrOffset put: (self
@@ -2672,6 +2673,7 @@ CogOutOfLineLiteralsRiscV64Compiler >> concretizeMoveAwR [
 		^ machineCodeSize := 4 ].
 
 	"load the address into ConcreteIPReg"
+	cogit checkAccessByAddressTo: srcAddr at: address.
 	instrOffset := self loadLiteralInRegister: ConcreteIPReg.
 
 	self machineCodeAt: instrOffset put: (self
@@ -2949,6 +2951,7 @@ CogOutOfLineLiteralsRiscV64Compiler >> concretizeMoveRAb [
 				 withOffset: destAddress - cogit varBaseAddress).
 		^ machineCodeSize := 4 ].
 	"Load provided literal"
+	cogit checkAccessByAddressTo: destAddress at: address.
 	instrOffset := self loadLiteralInRegister: ConcreteIPReg.
 	self machineCodeAt: instrOffset put: (self
 			 storeByteFromRegister: srcReg
@@ -2980,6 +2983,7 @@ CogOutOfLineLiteralsRiscV64Compiler >> concretizeMoveRAw [
 						 withOffset: destAddress - cogit varBaseAddress ]).
 		^ machineCodeSize := 4 ].
 	"Load provided literal"
+	cogit checkAccessByAddressTo: destAddress at: address.
 	instrOffset := self loadLiteralInRegister: ConcreteIPReg.
 	self machineCodeAt: instrOffset put: (self
 			 storeDoubleWordFromRegister: srcReg

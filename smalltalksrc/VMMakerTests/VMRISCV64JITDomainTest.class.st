@@ -372,6 +372,20 @@ VMRISCV64JITDomainTest >> testMachineCodeCannotReachTheGlobalsAboveVarBase [
 ]
 
 { #category : 'tests - encoding' }
+VMRISCV64JITDomainTest >> testMachineCodeCannotReachAVariableOfTheVMByItsAddress [
+
+	"Out of VarBaseReg's reach, an absolute access goes through a literal holding the address: a variable of the
+	 VM. The gate area runs in the VM domain and may; the Cogit refuses to emit one in the rest of the code zone,
+	 which runs in the JIT domain"
+
+	| far accesses |
+	far := cogit varBaseAddress + (1 << 20).
+	accesses := { [ cogit MoveAw: far R: 10 ]. [ cogit MoveR: 10 Aw: far ]. [ cogit MoveAb: far R: 10 ]. [ cogit MoveR: 10 Ab: far ] }.
+	accesses do: [ :access | self compile: access bytecodes: 10 ].
+	accesses do: [ :access | self should: [ self compileAsMachineCode: access ] raise: Error ]
+]
+
+{ #category : 'tests - encoding' }
 VMRISCV64JITDomainTest >> testMachineCodeReachesTheGlobalsBelowVarBaseWithTypedAccesses [
 
 	"Below VarBaseReg are the globals machine code reaches (see CoInterpreter >> varBaseAddress), within the
