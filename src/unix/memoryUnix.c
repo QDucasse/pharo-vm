@@ -132,6 +132,9 @@ void* allocateJITMemory(usqInt desiredSize, usqInt desiredPosition){
 		logErrorFromErrno("Could not allocate JIT memory");
 		exit(1);
 	}
+#if JITDOMAIN
+	jitdomainKeyCode((usqInt)result, (usqInt)result + alignedSize);
+#endif
 
 	return result;
 }
@@ -221,6 +224,10 @@ sqAllocateMemory(usqInt minHeapSize, usqInt desiredHeapSize, usqInt desiredBaseA
 #endif
 
 	logDebug("Requested memory size: %zu at: %p, aligned size: %zu at: %p, obtained at: %p" , desiredHeapSize, desiredBaseAddress, heapLimit, desiredBaseAddressAligned, heap);
+#if JITDOMAIN
+	if (heap)
+		jitdomainKeyHeap((usqInt)heap, (usqInt)heap + heapLimit);
+#endif
 	return (usqInt) heap;
 }
 

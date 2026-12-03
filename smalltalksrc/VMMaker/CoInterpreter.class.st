@@ -962,13 +962,22 @@ CoInterpreter >> captureJitDomainStackZone [
 
 	"The stack pages are allocated: give their bounds to the gates, which stop if machine code calls them with a
 	 stack or frame pointer outside (see Cogit >> genCheckStackPointersInGate). A page's frames lie above its
-	 lastAddress, up to its baseAddress included."
+	 lastAddress, up to its baseAddress included.
+	 The page structs follow the pages, from a page boundary to the end of their mapping (see
+	 VMStackPages >> initializeStack:numSlots:pageSize:): they take the VM's key, K_VM, while the pages
+	 keep the heap's, K_HEAP."
 
 	<inline: true>
 	self cppIf: JITDOMAIN ifTrue: [
 		cogit
 			setJitDomainStackZoneBottom: (stackPages stackPageAt: 0) lastAddress
-			top: (stackPages stackPageAt: self numStkPages - 1) baseAddress ]
+			top: (stackPages stackPageAt: self numStkPages - 1) baseAddress.
+		self
+			cCode: [
+				self cCall: 'jitdomainKeyVM' withArguments: {
+					self cCoerceSimple: (stackPages stackPageAt: 0) to: #usqInt.
+					objectMemory getMemoryMap stackPagesEnd } ]
+			inSmalltalk: [] ]
 ]
 
 { #category : 'callback support' }

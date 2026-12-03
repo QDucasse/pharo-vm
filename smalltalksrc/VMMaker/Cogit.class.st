@@ -4258,12 +4258,16 @@ Cogit >> cleanUpFailingCogCodeConstituents: cogMethodArg [
 { #category : 'jitdomain' }
 Cogit >> closeJitDomainGateArea [
 
-	"The gates are generated: what follows goes after the fixed code area"
+	"The gates are generated: what follows goes after the fixed code area. The gate area gets its own key,
+	 K_GATES, as the VM domain executes it and the JIT domain only enters it through domain calls."
 
 	<option: #JITDOMAIN>
 	methodZoneBase > self jitDomainFixedCodeStart ifTrue:
 		[self error: 'JITDomain: the gate area is too small'].
-	methodZoneBase := fixedCodeCursor
+	methodZoneBase := fixedCodeCursor.
+	self
+		cCode: [self cCall: 'jitdomainKeyGates' withArguments: {codeBase. self jitDomainFixedCodeStart}]
+		inSmalltalk: []
 ]
 
 { #category : 'accessing' }

@@ -34,6 +34,13 @@
 
 extern usqInt sqAllocateMemory(usqInt minHeapSize, usqInt desiredHeapSize, usqInt baseAddress);
 extern void* allocateJITMemory(usqInt desiredSize, usqInt desiredPosition);
+#if JITDOMAIN
+/* Tag memory pages with their JITDomain key (src/unix/jitdomain.c) */
+extern void jitdomainKeyHeap(usqInt start, usqInt end);
+extern void jitdomainKeyCode(usqInt start, usqInt end);
+extern void jitdomainKeyGates(usqInt start, usqInt end);
+extern void jitdomainKeyVM(usqInt start, usqInt end);
+#endif
 
 #define allocateMemoryMinimumImageFileHeaderSizeBaseAddress(heapSize, minimumMemory, fileStream, headerSize, baseAddress) \
 sqAllocateMemory(minimumMemory, heapSize, baseAddress)
