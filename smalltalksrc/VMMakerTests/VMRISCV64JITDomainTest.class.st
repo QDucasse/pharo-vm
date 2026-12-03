@@ -627,3 +627,208 @@ VMRISCV64JITDomainTest >> testWildcardPadAcceptsAnyLabel [
 	self assert: machineSimulator receiverRegisterValue equals: 42.
 	self assert: self hart drsDepth equals: 0
 ]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainTest >> addressOfGlobal: aName [
+
+	"The address of a global machine code may reach, as CoInterpreter >> varBaseAddress lays them out"
+
+	| selector |
+	selector := (aName , 'Address') asSymbol.
+	^ (interpreter respondsTo: selector)
+		ifTrue: [ interpreter perform: selector ]
+		ifFalse: [ memory perform: selector ]
+]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainTest >> compileAsMachineCodeWithEnd: aBlock [
+
+	| start end |
+	start := self compileAsMachineCode: [ aBlock value. end := cogit Label ].
+	^ start -> end address
+]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainTest >> loadFrom: anAddress [
+
+	"Ordinary load of the word at anAddress into ReceiverResultReg; ClassReg := 7"
+
+	^ [
+		cogit MoveCw: anAddress R: TempReg.
+		cogit MoveMw: 0 r: TempReg R: ReceiverResultReg.
+		cogit MoveCq: 7 R: ClassReg ]
+]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainTest >> methodCacheInMemory [
+
+	"Move the method cache to simulated memory, as machine code finds it in the VM, and answer its first entry"
+
+	| entrySize entries |
+	entrySize := VMMethodCacheConstants classVarNamed: 'MethodCacheEntrySize'.
+	entries := VMMethodCacheConstants classVarNamed: 'MethodCacheSize'.
+	interpreter moveMethodCacheToMemoryAt: (memory memoryManager allocate: entrySize * entries * self wordSize).
+	^ interpreter methodCacheAddress + self wordSize
+]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainTest >> runUnderTheVMKeysIn: aDomain from: startToEnd [
+
+	self keyMemoryAsTheVMDoes.
+	self hart curdom: aDomain.
+	self runFromTo: startToEnd
+]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainTest >> store: aValue at: anAddress [
+
+	"Ordinary store of aValue at anAddress; ClassReg := 7"
+
+	^ [
+		cogit MoveCw: anAddress R: TempReg.
+		cogit MoveCq: aValue R: ReceiverResultReg.
+		cogit MoveR: ReceiverResultReg Mw: 0 r: TempReg.
+		cogit MoveCq: 7 R: ClassReg ]
+]
+
+{ #category : 'tests - VM keys' }
+VMRISCV64JITDomainTest >> testUnderTheVMKeysMachineCodeCannotReadTheGlobalsAboveVarBase [
+
+	"From VarBaseReg up are the globals only the gates reach: K_VM, on which the JIT domain has no rights"
+
+	| global |
+	global := self addressOfGlobal: CoInterpreter jitDomainGateGlobalNames first.
+	self
+		should: [
+			self
+				runUnderTheVMKeysIn: cogit jitDomainCode
+				from: (self compileAsMachineCodeWithEnd: (self loadFrom: global)) ]
+		faultWithKeyAt: global
+]
+
+{ #category : 'tests - VM keys' }
+VMRISCV64JITDomainTest >> testUnderTheVMKeysMachineCodeCannotRunTheGateArea [
+
+	"Machine code enters the gate area only by a domain call, which switches to the VM domain"
+
+	| startToEnd |
+	startToEnd := self compileWithEnd: [ cogit MoveCq: 7 R: ClassReg ].
+	self assert: startToEnd key < cogit jitDomainFixedCodeStart.
+	self
+		should: [ self runUnderTheVMKeysIn: cogit jitDomainCode from: startToEnd ]
+		faultWithKeyAt: startToEnd key
+]
+
+{ #category : 'tests - VM keys' }
+VMRISCV64JITDomainTest >> testUnderTheVMKeysMachineCodeCannotWriteMachineCode [
+
+	self
+		should: [
+			self
+				runUnderTheVMKeysIn: cogit jitDomainCode
+				from: (self compileAsMachineCodeWithEnd: (self store: 0 at: cogit jitDomainFixedCodeStart)) ]
+		faultWithKeyAt: cogit jitDomainFixedCodeStart
+]
+
+{ #category : 'tests - VM keys' }
+VMRISCV64JITDomainTest >> testUnderTheVMKeysMachineCodeCannotWriteTheGateArea [
+
+	| gateArea |
+	gateArea := memory getMemoryMap codeZoneStart.
+	self
+		should: [
+			self
+				runUnderTheVMKeysIn: cogit jitDomainCode
+				from: (self compileAsMachineCodeWithEnd: (self store: 0 at: gateArea)) ]
+		faultWithKeyAt: gateArea
+]
+
+{ #category : 'tests - VM keys' }
+VMRISCV64JITDomainTest >> testUnderTheVMKeysMachineCodeCannotWriteTheMethodCache [
+
+	"The VM trusts the entries of the method cache, primitive function pointers included"
+
+	| entry |
+	entry := self methodCacheInMemory.
+	self
+		should: [
+			self
+				runUnderTheVMKeysIn: cogit jitDomainCode
+				from: (self compileAsMachineCodeWithEnd: (self store: 99 at: entry)) ]
+		faultWithKeyAt: entry.
+	self assert: (memory longAt: entry) equals: 0
+]
+
+{ #category : 'tests - VM keys' }
+VMRISCV64JITDomainTest >> testUnderTheVMKeysMachineCodeReadsAndWritesTheHeap [
+
+	| object |
+	object := self newObjectWithSlots: 2.
+	self
+		runUnderTheVMKeysIn: cogit jitDomainCode
+		from: (self compileAsMachineCodeWithEnd: (self store: 99 at: object + 16)).
+	self assert: (memory fetchPointer: 1 ofObject: object) equals: 99.
+	self assert: machineSimulator classRegisterValue equals: 7
+]
+
+{ #category : 'tests - VM keys' }
+VMRISCV64JITDomainTest >> testUnderTheVMKeysMachineCodeReadsTheMethodCache [
+
+	"Megamorphic inline caches and perform: probe it"
+
+	| entry |
+	entry := self methodCacheInMemory.
+	memory longAt: entry put: 16r1234.
+	self
+		runUnderTheVMKeysIn: cogit jitDomainCode
+		from: (self compileAsMachineCodeWithEnd: (self loadFrom: entry)).
+	self assert: machineSimulator receiverRegisterValue equals: 16r1234
+]
+
+{ #category : 'tests - VM keys' }
+VMRISCV64JITDomainTest >> testUnderTheVMKeysMachineCodeReachesTheGlobalsBelowVarBaseOnlyWithTypedAccesses [
+
+	"Below VarBaseReg are the globals machine code reaches: K_GLOBALS, which only DOM2, the typed target of the
+	 JIT domain, may access"
+
+	| global offset |
+	global := self addressOfGlobal: CoInterpreter jitDomainGlobalNames first.
+	offset := global - cogit varBaseAddress.
+	machineSimulator baseRegisterValue: cogit varBaseAddress.
+	self
+		runUnderTheVMKeysIn: cogit jitDomainCode
+		from: (self compileAsMachineCodeWithEnd: [
+			cogit gen: (self opcode: #MoveDMwrR) operand: offset operand: VarBaseReg operand: ReceiverResultReg.
+			cogit gen: (self opcode: #MoveRDMwr) operand: ReceiverResultReg operand: offset operand: VarBaseReg ]).
+	self
+		assert: (self hart events collect: [ :event | event first -> event third ]) asArray
+		equals: { #typedLoad -> global. #typedStore -> global }.
+	self
+		should: [ self runFromTo: (self compileAsMachineCodeWithEnd: (self loadFrom: global)) ]
+		faultWithKeyAt: global
+]
+
+{ #category : 'tests - VM keys' }
+VMRISCV64JITDomainTest >> testUnderTheVMKeysTheVMCannotWriteTheSealedGateArea [
+
+	"The VM domain runs the gate area, and once it is sealed may no longer write it"
+
+	| startToEnd gateArea |
+	gateArea := memory getMemoryMap codeZoneStart.
+	startToEnd := self compileWithEnd: (self store: 0 at: gateArea).
+	self
+		should: [ self runUnderTheVMKeysIn: cogit jitDomainVM from: startToEnd ]
+		faultWithKeyAt: gateArea
+]
+
+{ #category : 'tests - VM keys' }
+VMRISCV64JITDomainTest >> testUnderTheVMKeysTheVMCannotRunMachineCode [
+
+	"The VM domain enters machine code only by a domain call, which switches to the JIT domain"
+
+	| startToEnd |
+	startToEnd := self compileAsMachineCodeWithEnd: [ cogit MoveCq: 7 R: ClassReg ].
+	self
+		should: [ self runUnderTheVMKeysIn: cogit jitDomainVM from: startToEnd ]
+		faultWithKeyAt: startToEnd key
+]

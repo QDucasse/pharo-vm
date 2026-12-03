@@ -234,3 +234,14 @@ VMSimpleStackBasedCogitMegamorphicPICTest >> testRelinkCallSiteToMegamorphicICCa
 		assert: machineSimulator instructionPointerRegisterValue
 		equals: createdPic asInteger + cogit entryOffset
 ]
+
+{ #category : 'tests - PIC' }
+VMSimpleStackBasedCogitMegamorphicPICTest >> testMissUnderTheVMKeys [
+
+	"The megamorphic inline cache probes the method cache, which machine code may only read, then reaches
+	 ceSendFromInLineCacheMiss: through its gate"
+
+	self jitDomain ifFalse: [ ^ self skip ].
+	self keyMemoryAsTheVMDoes.
+	self testMissCallsCThroughAGate
+]

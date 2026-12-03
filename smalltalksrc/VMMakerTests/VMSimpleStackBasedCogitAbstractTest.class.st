@@ -1028,3 +1028,41 @@ VMSimpleStackBasedCogitAbstractTest >> writeRegister: aRegister value: anInteger
 	machineSimulator register: aRegister value write: value.
 
 ]
+
+{ #category : 'helpers - jitdomain' }
+VMSimpleStackBasedCogitAbstractTest >> keyMemoryAsTheVMDoes [
+
+	"Key the simulated memory as the VM keys its pages (see src/unix/jitdomain.c), give the domains the rights the
+	 VM gives them once the gate area is sealed, and check every fetch and access of the hart from now on:
+	 - K_HEAP: the heap and the Smalltalk stack pages;
+	 - K_GLOBALS: the page below VarBaseReg;
+	 - K_CODE: the code zone, but its gate area, K_GATES;
+	 - K_JITREAD: the method cache, once a test moved it to simulated memory;
+	 - K_VM: the rest, the C stack and the globals from VarBaseReg up included.
+	 The simulator, not the hart, writes the code generated afterwards: the keys do not apply to it"
+
+	| hart map cacheStart cacheBytes |
+	hart := machineSimulator jitDomain.
+	map := memory getMemoryMap.
+	{
+		map oldSpaceStart -> map oldSpaceEnd.
+		map newSpaceStart -> map newSpaceEnd.
+		map permSpaceStart -> map permSpaceEnd.
+		map stackPagesStart -> map stackPagesEnd } do: [ :range |
+			range key < range value ifTrue: [
+				hart key: JITDomainHartState heapKey from: range key to: range value ] ].
+	hart
+		key: JITDomainHartState globalsKey
+		from: cogit varBaseAddress - JITDomainHartState pageSize
+		to: cogit varBaseAddress.
+	hart key: JITDomainHartState codeKey from: map codeZoneStart to: map codeZoneEnd.
+	hart key: JITDomainHartState gatesKey from: map codeZoneStart to: cogit jitDomainFixedCodeStart.
+	(interpreter methodCache isKindOf: CMethodCacheAccessor) ifTrue: [
+		"moveMethodCacheToMemoryAt: puts the cache one word above methodCacheAddress, on pages of its own"
+		cacheStart := interpreter methodCacheAddress + self wordSize.
+		cacheBytes := (VMMethodCacheConstants classVarNamed: 'MethodCacheEntrySize')
+			* (VMMethodCacheConstants classVarNamed: 'MethodCacheSize') * self wordSize.
+		hart key: JITDomainHartState jitReadKey from: cacheStart to: cacheStart + cacheBytes ].
+	hart useCogRightsWithSealedGates: true.
+	machineSimulator enableJITDomainKeys
+]

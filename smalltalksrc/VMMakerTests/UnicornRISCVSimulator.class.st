@@ -1196,3 +1196,26 @@ UnicornRISCVSimulator >> x9 [
 
 	^ self readRegister: UcRISCVRegisters x9
 ]
+
+{ #category : 'handling invalid accesses' }
+UnicornRISCVSimulator >> handleInvalidAccess: invalidAccess [
+
+	"Unmapped accesses are the ones the Cogit simulates: the globals and the C functions out of simulated memory.
+	 Once keys are enabled, check them as the hooks check mapped ones (see enableJITDomainKeys), before the Cogit
+	 performs them"
+
+	| rights |
+	rights := invalidAccess isFetch
+		ifTrue: [ 'x' ]
+		ifFalse: [
+			invalidAccess type = UcMemoryAccessType UC_MEM_WRITE_UNMAPPED
+				ifTrue: [ 'w' ]
+				ifFalse: [ 'r' ] ].
+	self jitDomain
+		checkAccessAt: invalidAccess address
+		size: (invalidAccess size max: 1)
+		rights: rights
+		domain: self jitDomain curdom
+		pc: self instructionPointerRegisterValue.
+	^ super handleInvalidAccess: invalidAccess
+]

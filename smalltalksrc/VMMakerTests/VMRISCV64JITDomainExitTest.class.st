@@ -1143,3 +1143,51 @@ VMRISCV64JITDomainExitTest >> wordAt: anAddress [
 
 	^ (machineSimulator memoryAt: anAddress readNext: 4) unsignedLongAt: 1 bigEndian: false
 ]
+
+{ #category : 'tests - VM keys' }
+VMRISCV64JITDomainExitTest >> testUnderTheVMKeysCallThroughGateRuns [
+
+	"Machine code calls the thunk, which domcalls the gate; the gate runs C on the C stack and comes back, all
+	 with the keys and rights the VM sets"
+
+	| function thunk startToEnd |
+	function := self fakeCFunction: [
+		cogit AddCq: 1 R: cogit backEnd cResultRegister ].
+	cogit allocateOpcodes: 80 bytecodes: 0.
+	thunk := cogit genCCallGateFor: function called: 'testCCall'.
+	cogit methodZone manageFrom: cogit fixedCodeCursor to: memory getMemoryMap codeZoneEnd.
+	startToEnd := self compileWithEnd: [
+		cogit
+			compileCallThroughGate: thunk
+			numArgs: 1
+			arg: (cogit trampolineArgConstant: 41)
+			arg: nil
+			arg: nil
+			arg: nil
+			resultReg: ClassReg
+			regsToSave: cogit emptyRegisterMask ].
+	self keyMemoryAsTheVMDoes.
+
+	self runFromTo: startToEnd.
+
+	self assert: machineSimulator classRegisterValue equals: 42.
+	self assertDomainCallThrough: thunk.
+	self assert: self hart curdom equals: cogit jitDomainCode
+]
+
+{ #category : 'tests - VM keys' }
+VMRISCV64JITDomainExitTest >> testUnderTheVMKeysEnilopmartEntersAMethod [
+
+	| startToEnd |
+	self generateRunTime.
+	startToEnd := self compileWithEnd: [
+		cogit genEntryPad.
+		cogit MoveCq: 7 R: ClassReg ].
+	self keyMemoryAsTheVMDoes.
+
+	self enterMachineCodeAt: startToEnd key until: startToEnd value.
+
+	self assert: machineSimulator classRegisterValue equals: 7.
+	self assert: machineSimulator receiverRegisterValue equals: 13.
+	self assert: self hart curdom equals: cogit jitDomainCode
+]

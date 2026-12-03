@@ -17,7 +17,8 @@ Keys (spec §5) are checked only once enableKeys is sent, which UnicornRISCVSimu
 when it registers its hooks: the tests that do not set up keys and rights run unchanged. I then keep a key per 4 KB
 page (0 when not set), the drights matrix (no rights at reset) and dtarget (the identity at reset), and answer the
 domain access fault (#KEY) of an access its effective domain may not make. Any access to a page with the DRS key
-faults whatever the rights.
+faults whatever the rights. useCogRightsWithSealedGates: sets the matrix the VM sets, and
+VMSimpleStackBasedCogitAbstractTest >> keyMemoryAsTheVMDoes the keys it gives its pages.
 "
 Class {
 	#name : 'JITDomainHartState',
@@ -50,6 +51,48 @@ JITDomainHartState class >> drsKey [
 
 	"dstatus.DRSKEY as Cog sets it"
 	^ 7
+]
+
+{ #category : 'cog keys' }
+JITDomainHartState class >> codeKey [
+
+	"K_CODE: the code zone but its gate area (see src/unix/jitdomain.c)"
+	^ 3
+]
+
+{ #category : 'cog keys' }
+JITDomainHartState class >> gatesKey [
+
+	"K_GATES: the gate area at the start of the code zone"
+	^ 4
+]
+
+{ #category : 'cog keys' }
+JITDomainHartState class >> globalsKey [
+
+	"K_GLOBALS: the page of globals below VarBaseReg, which machine code reaches with typed accesses"
+	^ 2
+]
+
+{ #category : 'cog keys' }
+JITDomainHartState class >> heapKey [
+
+	"K_HEAP: the Spur heap and the Smalltalk stack pages"
+	^ 1
+]
+
+{ #category : 'cog keys' }
+JITDomainHartState class >> jitReadKey [
+
+	"K_JITREAD: VM data machine code reads but must not write, the method cache"
+	^ 5
+]
+
+{ #category : 'cog keys' }
+JITDomainHartState class >> vmKey [
+
+	"K_VM: every page not keyed otherwise"
+	^ 0
 ]
 
 { #category : 'constants' }
@@ -383,4 +426,28 @@ JITDomainHartState >> typedTarget [
 	"The effective domain of a typed access executed now"
 
 	^ dtarget at: curdom + 1
+]
+
+{ #category : 'cog keys' }
+JITDomainHartState >> useCogRightsWithSealedGates: aBoolean [
+
+	"The rights and typed targets the VM sets (setMatrices in src/unix/jitdomain.c): the VM domain (0) may do
+	 anything but execute the code zone, and write the gate area once it is sealed; the JIT domain (1) reads and
+	 writes the heap, reads and executes the code zone but its gate area, and only reads the method cache; its
+	 typed accesses take the rights of domain 2, which may only read and write the globals below VarBaseReg"
+
+	drights := (1 to: 8) collect: [ :i | Array new: 8 withAll: 0 ].
+	dtarget := (0 to: 7) asArray.
+	self
+		domain: 0 key: self class vmKey rights: 'rwx';
+		domain: 0 key: self class heapKey rights: 'rw';
+		domain: 0 key: self class globalsKey rights: 'rw';
+		domain: 0 key: self class codeKey rights: 'rw';
+		domain: 0 key: self class gatesKey rights: (aBoolean ifTrue: [ 'rx' ] ifFalse: [ 'rwx' ]);
+		domain: 0 key: self class jitReadKey rights: 'rw';
+		domain: 1 key: self class heapKey rights: 'rw';
+		domain: 1 key: self class codeKey rights: 'rx';
+		domain: 1 key: self class jitReadKey rights: 'r';
+		domain: 2 key: self class globalsKey rights: 'rw';
+		domain: 1 typedTarget: 2
 ]

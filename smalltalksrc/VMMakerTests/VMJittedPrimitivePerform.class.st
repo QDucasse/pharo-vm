@@ -155,3 +155,13 @@ VMJittedPrimitivePerform >> testPrimitivePerformJumpsToMethodIfCompiled [
 
 	self runFrom: cogInitialAddress until: targetMethodAddress + cogit noCheckEntryOffset
 ]
+
+{ #category : 'tests' }
+VMJittedPrimitivePerform >> testPrimitivePerformJumpsToMethodIfCompiledUnderTheVMKeys [
+
+	"perform: finds the method in the method cache, which machine code may only read"
+
+	self jitDomain ifFalse: [ ^ self skip ].
+	self keyMemoryAsTheVMDoes.
+	self testPrimitivePerformJumpsToMethodIfCompiled
+]
