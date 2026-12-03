@@ -503,6 +503,41 @@ VMRISCV64JITDomainExitTest >> testEnilopmartsResetTheDomainReturnStack [
 ]
 
 { #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testExternalPrimitiveLinkingLeavesMachineCodeAlone [
+
+	"Linking an external primitive rewrites the method cache only: the machine-code call stays a call of
+	 primitiveExternalCall. Machine code can write the method's header, which the rewrite would follow"
+
+	| cogMethod methodOop before |
+	self generateRunTime.
+	cogit computeEntryOffsets.
+	cogMethod := self jitMethod: (self class >> #methodWithASend).
+	methodOop := cogMethod methodObject.
+	before := (cogMethod asInteger to: cogMethod asInteger + cogMethod blockSize - 1 by: 4)
+		collect: [ :address | self wordAt: address ].
+	interpreter rawHeaderOf: methodOop put: cogMethod asInteger + 8.
+	interpreter newMethod: methodOop.
+
+	interpreter rewriteMethodCacheEntryForExternalPrimitiveToFunction: 0.
+
+	self
+		assert: ((cogMethod asInteger to: cogMethod asInteger + cogMethod blockSize - 1 by: 4)
+			collect: [ :address | self wordAt: address ])
+		equals: before
+]
+
+{ #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testExternalPrimitivesCompileToPrimitiveExternalCall [
+
+	"Machine code calls primitiveExternalCall, never the function the method's literal names, which would need
+	 rewriting when the module is flushed: the answer does not depend on the method"
+
+	self
+		assert: (interpreter functionForPrimitiveExternalCall: memory nilObject)
+		equals: #primitiveExternalCall
+]
+
+{ #category : 'tests' }
 VMRISCV64JITDomainExitTest >> testFullBlockStackCheckStartsWithAnEntryPad [
 
 	"A full block's frame is resumed at its stack check too"

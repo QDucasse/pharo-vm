@@ -569,8 +569,7 @@ SimpleStackBasedCogit >> compileInterpreterPrimitive: primitiveRoutine flags: fl
 	backEnd genMarshallNArgs: 0 arg: 0 arg: 0 arg: 0 arg: 0.
 	self cppIf: JITDOMAIN
 		ifTrue: [
-			"Pass the primitive's slot, the primitive gate calls the function the VM put there. The slot is the
-			 literal rewritePrimInvocationIn:to: rewrites, so it must not be shared."
+			"Pass the primitive's slot, the primitive gate calls the function the VM put there."
 			self MoveUniqueCw: (self jitDomainPrimitiveSlotFor: primitiveRoutine asUnsignedInteger) R: TempReg.
 			primSetFunctionLabel := primInvokeInstruction := self CallRT: ceCallPrimitiveTrampoline ]
 		ifFalse: [ primInvokeInstruction := self CallFullRT: primitiveRoutine asInteger ].
@@ -3508,14 +3507,11 @@ SimpleStackBasedCogit >> rewritePrimInvocationIn: cogMethod to: primFunctionPoin
 		flags := self
 			         primitivePropertyFlags: primIndex
 			         primitiveDescriptor: self primitiveDescriptor.
-		"See compileInterpreterPrimitive:flags:. With JITDOMAIN the method passes its primitive's slot to a
-		 primitive gate: the slot is all there is to rewrite."
+		"See compileInterpreterPrimitive:flags:. With JITDOMAIN machine code calls external primitives through
+		 primitiveExternalCall and is never rewritten (see CoInterpreter>>functionForPrimitiveExternalCall:)"
 		self cppIf: JITDOMAIN ifTrue: [
-			address := cogMethod asUnsignedInteger + (externalSetPrimOffsets at: cogMethod cmNumArgs).
-			backEnd
-				storeLiteral: (self jitDomainPrimitiveSlotFor: primFunctionPointer asUnsignedInteger)
-				beforeFollowingAddress: address.
-			extent := 0 ] ifFalse: [
+			self error: 'JITDomain: external primitive calls in machine code are not rewritten'.
+			address := extent := 0 ] ifFalse: [
 		(flags anyMask: PrimCallNeedsPrimitiveFunction) ifTrue: [
 			backEnd
 				storeLiteral: primFunctionPointer asUnsignedInteger

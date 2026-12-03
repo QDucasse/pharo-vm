@@ -2582,6 +2582,8 @@ CoInterpreter >> flushExternalPrimitiveOf: methodObj [
 	<api>
 	| primIdx |
 	primIdx := super flushExternalPrimitiveOf: methodObj.
+	"With JITDOMAIN the machine code always calls primitiveExternalCall (see functionForPrimitiveExternalCall:)"
+	self cppIf: JITDOMAIN ifTrue: [^self].
 	(primIdx = PrimNumberExternalCall
 	 and: [self methodHasCogMethod: methodObj]) ifTrue:
 		[cogit
@@ -2735,10 +2737,14 @@ CoInterpreter >> freeUnmarkedMachineCode [
 { #category : 'plugin primitives' }
 CoInterpreter >> functionForPrimitiveExternalCall: methodObj [
 	"Arrange to call the external primitive directly.  The complication is arranging
-	 that the call can be flushed, given that it is embedded in machine code."
+	 that the call can be flushed, given that it is embedded in machine code.
+	 With JITDOMAIN, always call primitiveExternalCall, which finds the function in
+	 externalPrimitiveTable: linking and flushing would rewrite the call in the machine-code
+	 method the method object's header points at, a header machine code can write."
 	<returnTypeC: 'void (*functionForPrimitiveExternalCall(sqInt methodObj))(void)'>
 	| lit index functionPointer |
 	<var: #functionPointer declareC: #'void (*functionPointer)(void)'>
+	self cppIf: JITDOMAIN ifTrue: [^#primitiveExternalCall].
 	cogit setPostCompileHook: #recordCallOffsetIn:.
 	(objectMemory literalCountOf: methodObj) > 0 ifFalse:
 		[^#primitiveExternalCall].
@@ -4764,13 +4770,16 @@ CoInterpreter >> rewriteMethodCacheEntryForExternalPrimitiveToFunction: localPri
 
 	<var: #localPrimAddress declareC: 'void (*localPrimAddress)(void)'>
 	<inline: false>
-	(self methodHasCogMethod: newMethod) ifTrue: [
-		cogit
-			rewritePrimInvocationIn: (self cogMethodOf: newMethod)
-			to: (localPrimAddress = 0
-					 ifTrue: [
-					 self cCoerceSimple: #primitiveFail to: #'void (*)(void)' ]
-					 ifFalse: [ localPrimAddress ]) ].
+	"With JITDOMAIN the machine code always calls primitiveExternalCall (see functionForPrimitiveExternalCall:):
+	 newMethod is machine code's, and the header it would follow to the machine code too"
+	self cppIf: JITDOMAIN ifTrue: [] ifFalse: [
+		(self methodHasCogMethod: newMethod) ifTrue: [
+			cogit
+				rewritePrimInvocationIn: (self cogMethodOf: newMethod)
+				to: (localPrimAddress = 0
+						 ifTrue: [
+						 self cCoerceSimple: #primitiveFail to: #'void (*)(void)' ]
+						 ifFalse: [ localPrimAddress ]) ] ].
 
 	super rewriteMethodCacheEntryForExternalPrimitiveToFunction:
 		localPrimAddress
