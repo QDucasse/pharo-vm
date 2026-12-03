@@ -347,7 +347,10 @@ JITDomainHartState >> typedLoadAt: pc word: word in: aSimulator [
 	address := (self register: (word >> 15 bitAnd: 31) in: aSimulator)
 		+ (self signExtend: word >> 20 bits: 12) \\ (2 raisedTo: 64).
 	self checkAccessAt: address size: size rights: 'r' domain: self typedTarget pc: pc.
-	value := (aSimulator memoryAt: address readNext: size) integerAt: 1 size: size signed: funct3 < 4.
+	value := (aSimulator cogit isSimulatedVariableAddress: address)
+		ifTrue: [ "A global the Cogit simulates, as an ordinary load's trap would read it"
+			(aSimulator cogit simulatedVariableAt: address) asInteger \\ (2 raisedTo: 64) ]
+		ifFalse: [ (aSimulator memoryAt: address readNext: size) integerAt: 1 size: size signed: funct3 < 4 ].
 	self register: (word >> 7 bitAnd: 31) put: value in: aSimulator.
 	events add: { #typedLoad. pc. address. size }.
 	aSimulator instructionPointerRegisterValue: pc + 4
@@ -361,9 +364,15 @@ JITDomainHartState >> typedStoreAt: pc word: word in: aSimulator [
 	offset := self signExtend: (word >> 25 << 5 bitOr: (word >> 7 bitAnd: 31)) bits: 12.
 	address := (self register: (word >> 15 bitAnd: 31) in: aSimulator) + offset \\ (2 raisedTo: 64).
 	self checkAccessAt: address size: size rights: 'w' domain: self typedTarget pc: pc.
-	bytes := ByteArray new: 8.
-	bytes integerAt: 1 put: (self register: (word >> 20 bitAnd: 31) in: aSimulator) size: 8 signed: false.
-	aSimulator memoryAt: address write: (bytes first: size) size: size.
+	(aSimulator cogit isSimulatedVariableAddress: address)
+		ifTrue: [ "A global the Cogit simulates, as an ordinary store's trap would write it"
+			aSimulator cogit
+				simulatedVariableAt: address
+				write: (self register: (word >> 20 bitAnd: 31) in: aSimulator) ]
+		ifFalse: [
+			bytes := ByteArray new: 8.
+			bytes integerAt: 1 put: (self register: (word >> 20 bitAnd: 31) in: aSimulator) size: 8 signed: false.
+			aSimulator memoryAt: address write: (bytes first: size) size: size ].
 	events add: { #typedStore. pc. address. size }.
 	aSimulator instructionPointerRegisterValue: pc + 4
 ]

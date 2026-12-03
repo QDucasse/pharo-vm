@@ -233,6 +233,15 @@ VMRISCV64JITDomainExitTest >> methodWithABlock [
 ]
 
 { #category : 'methods under test' }
+VMRISCV64JITDomainExitTest >> methodWithAPrimitive [
+
+	"A primitive machine code calls through the primitive gate, setting argumentCount, newMethod and primFailCode"
+
+	<primitive: 130>
+	^ nil
+]
+
+{ #category : 'methods under test' }
 VMRISCV64JITDomainExitTest >> methodWithASend [
 
 	^ self foo
@@ -850,6 +859,43 @@ VMRISCV64JITDomainExitTest >> testResumeStubStopsOnATargetThatIsNeitherAnEntryNo
 ]
 
 { #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testGatesReachBothPagesOfJitDomainGlobalsWithOrdinaryAccesses [
+
+	"The gates run in the VM domain: ordinary accesses, to the globals machine code reaches (below VarBaseReg)
+	 and to their own (above it)"
+
+	| accesses |
+	self generateRunTime.
+	accesses := self varBaseAccessesFrom: (cogit instVarNamed: 'codeBase') to: cogit jitDomainFixedCodeStart.
+	self deny: accesses isEmpty.
+	self assert: (accesses allSatisfy: [ :each | #( #ld #sd ) includes: each key ]).
+	self assert: (accesses anySatisfy: [ :each | each value < 0 ]).
+	self assert: (accesses anySatisfy: [ :each | each value >= 0 ])
+]
+
+{ #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testMachineCodeReachesJitDomainGlobalsOnlyThroughTypedAccesses [
+
+	"Outside the gate area, code runs in the JIT domain: typed accesses, and only below VarBaseReg"
+
+	| accesses |
+	self generateRunTime.
+	cogit computeEntryOffsets.
+	"No accessor depths: the primitive call is compiled without the retry"
+	interpreter primitiveAccessorDepthTable:
+		(Array new: (interpreter instVarNamed: 'primitiveTable') size withAll: -1).
+	accesses := self varBaseAccessesFrom: cogit jitDomainFixedCodeStart to: cogit methodZoneBase.
+	{ self class >> #methodWithASend. self class >> #methodWithAPrimitive } do: [ :method | | cogMethod |
+		cogMethod := self jitMethod: method.
+		accesses addAll: (self
+			varBaseAccessesFrom: cogMethod asInteger
+			to: cogMethod asInteger + cogMethod blockSize) ].
+	self assert: (accesses anySatisfy: [ :each | each key == #dld ]).
+	self assert: (accesses anySatisfy: [ :each | each key == #dsd ]).
+	self assert: (accesses allSatisfy: [ :each | (#( #dld #dsd ) includes: each key) and: [ each value < 0 ] ])
+]
+
+{ #category : 'tests' }
 VMRISCV64JITDomainExitTest >> testRunTimeLayout [
 
 	"Gates below the fixed code area, their thunks and the helpers in it, the method zone after it"
@@ -1044,6 +1090,29 @@ VMRISCV64JITDomainExitTest >> testTrampolineStopsOnStackPointersOutsideTheStackP
 	self assert: (self callThunk: thunk withSP: top + 8 fp: middle).
 	self deny: (self callThunk: thunk withSP: top + 16 fp: middle).
 	self deny: (self callThunk: thunk withSP: middle fp: cogit getJitDomainStackZoneBottom)
+]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainExitTest >> varBaseAccessesFrom: start to: end [
+
+	"Answer the doubleword loads and stores off VarBaseReg (x26) in [start, end), each as kind -> offset, kind
+	 being #ld, #sd, #dld or #dsd"
+
+	| accesses |
+	accesses := OrderedCollection new.
+	start to: end - 1 by: 4 do: [ :address | | word kind offset |
+		word := self wordAt: address.
+		(((word >> 15) bitAnd: 16r1F) = 26 and: [ ((word >> 12) bitAnd: 7) = 3 ]) ifTrue: [
+			kind := (Dictionary newFromPairs: #( 16r03 #ld 16r23 #sd 16r0B #dld 16r2B #dsd ))
+				at: (word bitAnd: 16r7F)
+				ifAbsent: [ nil ].
+			kind ifNotNil: [
+				offset := (kind == #ld or: [ kind == #dld ])
+					ifTrue: [ word >> 20 ]
+					ifFalse: [ ((word >> 25) << 5) bitOr: ((word >> 7) bitAnd: 16r1F) ].
+				offset >= 2048 ifTrue: [ offset := offset - 4096 ].
+				accesses add: kind -> offset ] ] ].
+	^ accesses
 ]
 
 { #category : 'helpers' }

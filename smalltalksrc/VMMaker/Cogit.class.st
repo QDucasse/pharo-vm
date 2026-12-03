@@ -6032,9 +6032,14 @@ Cogit >> fakeAddressFor: anObject index: index [
 
 { #category : 'accessing' }
 Cogit >> fakeVarBaseAddress [
-	"We expect simulatedAddresses to have around 40 entries.  48 is hopefully a good maximum."
+	"We expect simulatedAddresses to have around 40 entries.  48 is hopefully a good maximum.
+	 With JITDOMAIN, a page boundary 8 KB below the other simulated addresses: only the globals
+	 jitDomainSimulatedAddressFor: puts on both sides of it are within VarBaseReg's reach, as in
+	 CoInterpreter >> varBaseAddress."
 	<doNotGenerate>
-	^self fakeAddressFor: nil index: 48
+	^ self cppIf: JITDOMAIN
+		ifTrue: [ (self fakeAddressFor: nil index: 48 + 1024) bitClear: 4095 ]
+		ifFalse: [ self fakeAddressFor: nil index: 48 ]
 ]
 
 { #category : 'concretize' }
@@ -9035,6 +9040,37 @@ Cogit >> jitDomainFixedCodeStart [
 
 	<option: #JITDOMAIN>
 	^ codeBase + self jitDomainGateAreaSize + self jitDomainPageSize - 1 bitClear: self jitDomainPageSize - 1
+]
+
+{ #category : 'jitdomain' }
+Cogit >> isInJitDomainGateArea: anAddress [
+
+	"Answer whether anAddress is in the gate area, whose code runs in the VM domain. The rest of the code
+	 zone runs in the JIT domain (see generateTrampolines)."
+
+	<option: #JITDOMAIN>
+	<inline: true>
+	^ anAddress >= codeBase and: [ anAddress < self jitDomainFixedCodeStart ]
+]
+
+{ #category : 'jitdomain' }
+Cogit >> isTypedVarBaseAccessTo: varAddress at: instructionAddress [
+
+	"Answer whether the access to varAddress off VarBaseReg by the instruction at instructionAddress must be
+	 typed. With JITDOMAIN, below VarBaseReg are the globals machine code reaches, above it those only the gates
+	 reach (see CoInterpreter >> varBaseAddress). The gate area runs in the VM domain, whose ordinary accesses
+	 reach both. The rest of the code zone runs in the JIT domain, which reaches the first only through typed
+	 accesses and must not reach the second at all: stop if it would."
+
+	<inline: true>
+	<var: #varAddress type: #usqInt>
+	<var: #instructionAddress type: #usqInt>
+	self cppIf: JITDOMAIN ifTrue: [
+		(self isInJitDomainGateArea: instructionAddress) ifTrue: [ ^ false ].
+		varAddress >= self varBaseAddress ifTrue: [
+			self error: 'JITDomain: machine code reaches a global of the gates' ].
+		^ true ].
+	^ false
 ]
 
 { #category : 'jitdomain' }
@@ -12281,6 +12317,40 @@ Cogit >> simulateLeafReturnIn: aMemory [
 ]
 
 { #category : 'initialization' }
+Cogit >> jitDomainSimulatedAddressFor: anObject [
+	"With JITDOMAIN, answer the simulated address of the getter anObject if it is one of jitDomainGlobals': those
+	 of simulatedJitDomainGlobalGetters below fakeVarBaseAddress, those of simulatedJitDomainGateGlobalGetters
+	 from it up, as CoInterpreter >> varBaseAddress lays them out. Answer nil otherwise."
+	<doNotGenerate>
+	| index |
+	^ self cppIf: JITDOMAIN
+		ifTrue: [
+			index := self simulatedJitDomainGlobalGetters indexOf: anObject.
+			index > 0
+				ifTrue: [ self fakeVarBaseAddress - (index * 8) ]
+				ifFalse: [
+					index := self simulatedJitDomainGateGlobalGetters indexOf: anObject.
+					index > 0 ifTrue: [ self fakeVarBaseAddress + (index - 1 * 8) ] ] ]
+		ifFalse: [ nil ]
+]
+
+{ #category : 'initialization' }
+Cogit >> simulatedJitDomainGateGlobalGetters [
+	"The getters the simulated addresses of CoInterpreter class >> jitDomainGateGlobalNames are made for"
+	<doNotGenerate>
+	^ #( #stackPointer #framePointer )
+]
+
+{ #category : 'initialization' }
+Cogit >> simulatedJitDomainGlobalGetters [
+	"The getters the simulated addresses of CoInterpreter class >> jitDomainGlobalNames are made for
+	 (nextProfileTick is simulated as two halves)"
+	<doNotGenerate>
+	^ #( #freeStart #primFailCode #instructionPointer #argumentCount #newMethod #stackLimitFromMachineCode
+	     #nextProfileTickHigh #nextProfileTickLow )
+]
+
+{ #category : 'initialization' }
 Cogit >> simulatedAddressFor: anObject [
 	"Answer a simulated address for a block or a symbol.  This is an address that
 	 can be called, read or written by generated machine code, and will be mapped
@@ -12292,7 +12362,8 @@ Cogit >> simulatedAddressFor: anObject [
 	<doNotGenerate>
 	^simulatedAddresses
 		at: anObject
-		ifAbsentPut: [self fakeAddressFor: anObject index: simulatedAddresses size]
+		ifAbsentPut: [(self jitDomainSimulatedAddressFor: anObject)
+						ifNil: [self fakeAddressFor: anObject index: simulatedAddresses size]]
 ]
 
 { #category : 'initialization' }
@@ -12370,12 +12441,27 @@ Cogit >> simulatedVariableAt: address [
 		ifAbsent:[0]) value
 ]
 
+{ #category : 'simulation only' }
+Cogit >> isSimulatedVariableAddress: address [
+	"Answer whether address is a simulated variable's, which machine code reads and writes through the
+	 simulation traps (see handleReadSimulationTrap: and handleWriteSimulationTrap:)"
+	<doNotGenerate>
+	^ simulatedVariableGetters includesKey: address
+]
+
 { #category : 'initialization' }
 Cogit >> simulatedVariableAt: address put: value [
 	"Answer a simulated variable's value for handling the push/pop tracer."
 
 	<doNotGenerate>
 	^ simulatedVariableGetters at: address put: value
+]
+
+{ #category : 'simulation only' }
+Cogit >> simulatedVariableAt: address write: value [
+	"Write a simulated variable as machine code does (see handleWriteSimulationTrap:)"
+	<doNotGenerate>
+	(simulatedVariableSetters at: address) value: value
 ]
 
 { #category : 'debugging' }

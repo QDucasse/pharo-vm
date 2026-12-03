@@ -2630,6 +2630,8 @@ CogOutOfLineLiteralsRiscV64Compiler >> concretizeMoveAbR [
 	srcAddr := operands at: 0.
 	destReg := operands at: 1.
 	(self isAddressRelativeToVarBase: srcAddr) ifTrue: [ "Direct encoding as offset"
+		(cogit isTypedVarBaseAccessTo: srcAddr at: address) ifTrue: [
+			self error: 'JITDomain: machine code makes a byte access to jitDomainGlobals' ].
 		self machineCodeAt: 0 put: (self
 				 loadUnsignedByteFromAddressInRegister: ConcreteVarBaseReg
 				 withOffset: srcAddr - cogit varBaseAddress
@@ -2653,14 +2655,20 @@ CogOutOfLineLiteralsRiscV64Compiler >> concretizeMoveAwR [
 	 Tries to use var base first otherwise use the provided literal"
 
 	<inline: true>
-	| srcAddr destReg instrOffset |
+	| srcAddr destReg instrOffset typed |
 	srcAddr := operands at: 0.
 	destReg := operands at: 1.
 	(self isAddressRelativeToVarBase: srcAddr) ifTrue: [ "Direct encoding as offset"
-		self machineCodeAt: 0 put: (self
-				 loadDoubleWordFromAddressInRegister: ConcreteVarBaseReg
-				 withOffset: srcAddr - cogit varBaseAddress
-				 toRegister: destReg).
+		typed := cogit isTypedVarBaseAccessTo: srcAddr at: address.
+		self machineCodeAt: 0 put: (typed
+				 ifTrue: [ self
+						 typedLoadDoubleWordFromAddressInRegister: ConcreteVarBaseReg
+						 withOffset: srcAddr - cogit varBaseAddress
+						 toRegister: destReg ]
+				 ifFalse: [ self
+						 loadDoubleWordFromAddressInRegister: ConcreteVarBaseReg
+						 withOffset: srcAddr - cogit varBaseAddress
+						 toRegister: destReg ]).
 		^ machineCodeSize := 4 ].
 
 	"load the address into ConcreteIPReg"
@@ -2933,6 +2941,8 @@ CogOutOfLineLiteralsRiscV64Compiler >> concretizeMoveRAb [
 	srcReg := operands at: 0.
 	destAddress := operands at: 1.
 	(self isAddressRelativeToVarBase: destAddress) ifTrue: [ 
+		(cogit isTypedVarBaseAccessTo: destAddress at: address) ifTrue: [
+			self error: 'JITDomain: machine code makes a byte access to jitDomainGlobals' ].
 		self machineCodeAt: 0 put: (self
 				 storeByteFromRegister: srcReg
 				 toAddressInRegister: ConcreteVarBaseReg
@@ -2954,14 +2964,20 @@ CogOutOfLineLiteralsRiscV64Compiler >> concretizeMoveRAw [
 	 Tries to use var base first otherwise use the provided literal"
 
 	<inline: true>
-	| srcReg destAddress instrOffset |
+	| srcReg destAddress instrOffset typed |
 	srcReg := operands at: 0.
 	destAddress := operands at: 1.
 	(self isAddressRelativeToVarBase: destAddress) ifTrue: [ 
-		self machineCodeAt: 0 put: (self
-				 storeDoubleWordFromRegister: srcReg
-				 toAddressInRegister: ConcreteVarBaseReg
-				 withOffset: destAddress - cogit varBaseAddress).
+		typed := cogit isTypedVarBaseAccessTo: destAddress at: address.
+		self machineCodeAt: 0 put: (typed
+				 ifTrue: [ self
+						 typedStoreDoubleWordFromRegister: srcReg
+						 toAddressInRegister: ConcreteVarBaseReg
+						 withOffset: destAddress - cogit varBaseAddress ]
+				 ifFalse: [ self
+						 storeDoubleWordFromRegister: srcReg
+						 toAddressInRegister: ConcreteVarBaseReg
+						 withOffset: destAddress - cogit varBaseAddress ]).
 		^ machineCodeSize := 4 ].
 	"Load provided literal"
 	instrOffset := self loadLiteralInRegister: ConcreteIPReg.

@@ -19,6 +19,16 @@ VMRISCV64JITDomainTest class >> wordSizeParameters [
 ]
 
 { #category : 'helpers' }
+VMRISCV64JITDomainTest >> compileAsMachineCode: aBlock [
+
+	"Compile at the start of the fixed code area, past the gate area: the code runs in the JIT domain (see
+	 Cogit >> isInJitDomainGateArea:)"
+
+	cogit methodZone manageFrom: cogit jitDomainFixedCodeStart to: memory getMemoryMap codeZoneEnd.
+	^ self compile: aBlock bytecodes: 10
+]
+
+{ #category : 'helpers' }
 VMRISCV64JITDomainTest >> compileDomainCallTo: anAddress domain: aDomain label: aLabel [
 
 	"Answer the start and end addresses of: TempReg := anAddress; domcall TempReg; ClassReg := 7"
@@ -327,21 +337,54 @@ VMRISCV64JITDomainTest >> testGlobalsOutsideTwoKilobytesOfVarBaseAreNotReachedTh
 ]
 
 { #category : 'tests - encoding' }
-VMRISCV64JITDomainTest >> testGlobalsWithinTwoKilobytesOfVarBaseAreOneInstructionAway [
+VMRISCV64JITDomainTest >> testJitDomainGlobalsAreSimulatedOnBothSidesOfVarBase [
 
-	"Below VarBaseReg (x26) the globals machine code reaches, above it those only the gates reach (see
-	 CoInterpreter >> varBaseAddress)"
+	"As CoInterpreter >> varBaseAddress lays them out in C: the globals machine code reaches below VarBaseReg,
+	 those only the gates reach from it up, both within reach"
+
+	| base addressOf |
+	base := cogit varBaseAddress.
+	self assert: base \\ 4096 equals: 0.
+	addressOf := [ :name | | selector |
+		selector := (name , 'Address') asSymbol.
+		(interpreter respondsTo: selector)
+			ifTrue: [ interpreter perform: selector ]
+			ifFalse: [ memory perform: selector ] ].
+	CoInterpreter jitDomainGlobalNames do: [ :name |
+		self assert: ((addressOf value: name) between: base - 2048 and: base - 8) ].
+	CoInterpreter jitDomainGateGlobalNames do: [ :name |
+		self assert: ((addressOf value: name) between: base and: base + 2040) ]
+]
+
+{ #category : 'tests - encoding' }
+VMRISCV64JITDomainTest >> testMachineCodeCannotReachTheGlobalsAboveVarBase [
+
+	"Above VarBaseReg are the globals only the gates reach (see CoInterpreter >> varBaseAddress): the method zone
+	 runs in the JIT domain, so the Cogit refuses to emit such an access there"
+
+	#( 0 8 2040 ) do: [ :offset |
+		self
+			should: [ self compileAsMachineCode: [ cogit MoveAw: cogit varBaseAddress + offset R: 10 ] ]
+			raise: Error.
+		self
+			should: [ self compileAsMachineCode: [ cogit MoveR: 10 Aw: cogit varBaseAddress + offset ] ]
+			raise: Error ]
+]
+
+{ #category : 'tests - encoding' }
+VMRISCV64JITDomainTest >> testMachineCodeReachesTheGlobalsBelowVarBaseWithTypedAccesses [
+
+	"Below VarBaseReg are the globals machine code reaches (see CoInterpreter >> varBaseAddress), within the
+	 signed 12-bit offset of one typed load or store"
 
 	| base start words |
 	base := cogit varBaseAddress.
-	start := self compile: [
+	start := self compileAsMachineCode: [
 		cogit MoveAw: base - 8 R: 10.
-		cogit MoveAw: base + 8 R: 10.
-		cogit MoveR: 10 Aw: base - 2048.
-		cogit MoveR: 10 Aw: base + 2040 ] bytecodes: 10.
-	words := (0 to: 3) collect: [ :i | (machineSimulator memoryAt: start + (4 * i) readNext: 4) unsignedLongAt: 1 bigEndian: false ].
-	"ld a0, -8(x26); ld a0, 8(x26); sd a0, -2048(x26); sd a0, 2040(x26)"
-	self assert: words asArray equals: #( 16rFF8D3503 16r008D3503 16r80AD3023 16r7EAD3C23 )
+		cogit MoveR: 10 Aw: base - 2048 ].
+	words := (0 to: 1) collect: [ :i | (machineSimulator memoryAt: start + (4 * i) readNext: 4) unsignedLongAt: 1 bigEndian: false ].
+	"dld a0, -8(x26); dsd a0, -2048(x26)"
+	self assert: words asArray equals: #( 16rFF8D350B 16r80AD302B )
 ]
 
 { #category : 'tests - keys' }
