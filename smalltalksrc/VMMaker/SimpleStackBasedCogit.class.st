@@ -1297,6 +1297,29 @@ SimpleStackBasedCogit >> genCallPrimitiveInSlot: slotReg [
 	^ 0
 ]
 
+{ #category : 'jitdomain' }
+SimpleStackBasedCogit >> genCheckArgumentCountInGate [
+
+	"Stop unless argumentCount is at most MaxNumArgs. Machine code sets it before calling a primitive, and
+	 primitives use it as an offset from stackPointer that nothing bounds (methodReturnValue: writes the result at
+	 stackPointer + argumentCount words). Unsigned, so a negative count stops too. Uses Arg0Reg, which the C call
+	 clobbers anyway:
+			ld   a, argumentCount
+			bleu a, #MaxNumArgs, ok
+			ebreak
+			.word 0x4A440006
+		ok:"
+
+	<option: #JITDOMAIN>
+	| jumpInRange |
+	self MoveAw: coInterpreter argumentCountAddress R: Arg0Reg.
+	self CmpCq: MaxNumArgs R: Arg0Reg.
+	jumpInRange := self JumpBelowOrEqual: 0.
+	self genJitDomainStop: self jitDomainStopArgumentCount.
+	jumpInRange jmpTarget: self Label.
+	^ 0
+]
+
 { #category : 'constant support' }
 SimpleStackBasedCogit >> genCmpConstant: constant R: reg [
 	"If the objectMemory allows it, generates a quick constant cmp, else generates a word constant cmp"
@@ -2045,6 +2068,7 @@ SimpleStackBasedCogit >> genPrimitiveCallGate [
 		save sp, fp into stackPointer, framePointer
 		sp := CStackPointer
 		save ra
+		check argumentCount
 		call the function in the slot
 		restore ra
 		sp, fp := stackPointer, framePointer
@@ -2056,6 +2080,7 @@ SimpleStackBasedCogit >> genPrimitiveCallGate [
 	self jitDomainStartGate: self jitDomainPrimLabel.
 	self genSwitchToCStackInGate.
 	self genSaveLinkRegInGate.
+	self genCheckArgumentCountInGate.
 	self genCallPrimitiveInSlot: TempReg.
 	self genRestoreLinkRegInGate.
 	self genSwitchToSmalltalkStackInGate.
@@ -2075,6 +2100,7 @@ SimpleStackBasedCogit >> genPrimitiveCallGateReturningThrough: primReturnEnilopm
 		reload VarBaseReg
 		save sp, fp into stackPointer, framePointer
 		sp := CStackPointer
+		check argumentCount
 		call the function in the slot
 		j primReturnEnilopmart
 	 A call then a jump rather than a substituted return address: the same, as nothing looks at the
@@ -2086,6 +2112,7 @@ SimpleStackBasedCogit >> genPrimitiveCallGateReturningThrough: primReturnEnilopm
 	gate := methodZoneBase.
 	self jitDomainStartGate: self jitDomainPrimLabel.
 	self genSwitchToCStackInGate.
+	self genCheckArgumentCountInGate.
 	self genCallPrimitiveInSlot: TempReg.
 	self JumpLong: primReturnEnilopmart.
 	^ self jitDomainFinishGateAt: gate called: trampolineName label: self jitDomainPrimLabel

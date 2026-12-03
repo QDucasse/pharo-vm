@@ -42,6 +42,29 @@ VMRISCV64JITDomainExitTest >> addressesNamed: aString [
 ]
 
 { #category : 'helpers' }
+VMRISCV64JITDomainExitTest >> assertPrimitiveGateStopsOnArgumentCount: argumentCount [
+
+	"The primitive gate stops on argumentCount, set by machine code: it calls nothing and does not return"
+
+	| function thunk startToEnd |
+	function := self fakeCFunction: [ cogit MoveCq: 42 R: ReceiverResultReg ].
+	cogit allocateOpcodes: 80 bytecodes: 0.
+	thunk := cogit genPrimitiveCallGate.
+	cogit methodZone manageFrom: cogit fixedCodeCursor to: memory getMemoryMap codeZoneEnd.
+	startToEnd := self callThunk: thunk.
+	interpreter argumentCount: argumentCount.
+	machineSimulator
+		temporaryRegisterValue: (cogit jitDomainPrimitiveSlotFor: function);
+		receiverRegisterValue: 0.
+
+	"Unicorn reports the ebreak as an invalid instruction"
+	self should: [ self runFromTo: startToEnd ] raise: UnicornError.
+
+	self assertStoppedFor: cogit jitDomainStopArgumentCount.
+	self assert: machineSimulator receiverRegisterValue equals: 0
+]
+
+{ #category : 'helpers' }
 VMRISCV64JITDomainExitTest >> assertStoppedFor: reason [
 
 	"Machine code stopped at a gate's ebreak, followed by the word that says why"
@@ -684,6 +707,23 @@ VMRISCV64JITDomainExitTest >> testMethodEntriesTheVMEntersStartWithAnEntryPad [
 ]
 
 { #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testPrimitiveGateAcceptsTheLargestArgumentCount [
+
+	| function thunk startToEnd |
+	function := self fakeCFunction: [ cogit MoveCq: 42 R: ReceiverResultReg ].
+	cogit allocateOpcodes: 80 bytecodes: 0.
+	thunk := cogit genPrimitiveCallGate.
+	cogit methodZone manageFrom: cogit fixedCodeCursor to: memory getMemoryMap codeZoneEnd.
+	startToEnd := self callThunk: thunk.
+	interpreter argumentCount: 15.
+	machineSimulator temporaryRegisterValue: (cogit jitDomainPrimitiveSlotFor: function).
+
+	self runFromTo: startToEnd.
+
+	self assert: machineSimulator receiverRegisterValue equals: 42
+]
+
+{ #category : 'tests' }
 VMRISCV64JITDomainExitTest >> testPrimitiveGateCallsTheFunctionInItsSlot [
 
 	"The primitive gate calls the function in the slot machine code passes, not the one in
@@ -739,9 +779,21 @@ VMRISCV64JITDomainExitTest >> testPrimitiveGateReturnsToTheStackThePrimitiveLeft
 ]
 
 { #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testPrimitiveGateStopsOnANegativeArgumentCount [
+
+	self assertPrimitiveGateStopsOnArgumentCount: -1
+]
+
+{ #category : 'tests' }
 VMRISCV64JITDomainExitTest >> testPrimitiveGateStopsOnASlotOutOfTheTable [
 
 	self assertPrimitiveGateStopsOnSlot: cogit jitDomainPrimitiveSlots
+]
+
+{ #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testPrimitiveGateStopsOnAnArgumentCountAboveTheMaximum [
+
+	self assertPrimitiveGateStopsOnArgumentCount: 16
 ]
 
 { #category : 'tests' }

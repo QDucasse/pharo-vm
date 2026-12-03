@@ -9133,6 +9133,16 @@ Cogit >> jitDomainStartGate: label [
 ]
 
 { #category : 'jitdomain' }
+Cogit >> jitDomainStopArgumentCount [
+
+	"Reason for genJitDomainStop:: argumentCount, which machine code sets before calling a primitive, is above
+	 MaxNumArgs or negative"
+
+	<inline: true>
+	^ 6
+]
+
+{ #category : 'jitdomain' }
 Cogit >> jitDomainStopEnilopmartReturned [
 
 	"Reason for genJitDomainStop:: machine code returned to an enilopmart with a domret"

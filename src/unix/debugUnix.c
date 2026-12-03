@@ -64,6 +64,7 @@ void dumpPrimTraceLog();
 # define JITDOMAIN_STOP_RETURNED 3
 # define JITDOMAIN_STOP_RESUME_TARGET 4
 # define JITDOMAIN_STOP_ENILOPMART_RETURNED 5
+# define JITDOMAIN_STOP_ARGUMENT_COUNT 6
 # define JITDOMAIN_SIGCONTEXT_MAGIC 0x4A445347 /* "JDSG" */
 /* The extension records' list starts 520 bytes into the FP state, as __riscv_extra_ext_header lays it out */
 # define RISCV_EXT_HEADER_OFFSET 520
@@ -167,6 +168,12 @@ describeJitDomainFault(int sig, siginfo_t *info, ucontext_t *uap)
 			n = snprintf(report, size,
 				"JITDomain: enilopmart %s stopped at %p: machine code returned to it\n",
 				gate, pc);
+			break;
+		case JITDOMAIN_STOP_ARGUMENT_COUNT:
+			/* The gate loaded argumentCount into Arg0Reg (x13) */
+			n = snprintf(report, size,
+				"JITDomain: gate %s stopped at %p: argumentCount %ld is not between 0 and 15\n",
+				gate, pc, (long)regs[13]);
 			break;
 		default:
 			n = snprintf(report, size,

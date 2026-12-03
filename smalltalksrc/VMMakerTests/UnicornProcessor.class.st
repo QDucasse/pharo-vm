@@ -16,6 +16,12 @@ UnicornProcessor >> a0: anInteger [
 ]
 
 { #category : 'as yet unclassified' }
+UnicornProcessor >> a3: anInteger [
+
+	machineSimulator a3: anInteger
+]
+
+{ #category : 'as yet unclassified' }
 UnicornProcessor >> a4: anInteger [ 
 	
 	machineSimulator a4: anInteger
