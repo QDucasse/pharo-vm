@@ -26,6 +26,7 @@ VMRISCV64JITDomainExitTest class >> wordSizeParameters [
 
 	^ ParametrizedTestMatrix new
 		addCase: { #ISA -> #'riscv64' . #wordSize -> 8 . #jitDomain -> true };
+		addCase: { #ISA -> #'riscv64' . #wordSize -> 8 . #jitDomain -> true . #jitDomainGateChecks -> false };
 		yourself
 ]
 
@@ -47,6 +48,7 @@ VMRISCV64JITDomainExitTest >> assertPrimitiveGateStopsOnArgumentCount: argumentC
 	"The primitive gate stops on argumentCount, set by machine code: it calls nothing and does not return"
 
 	| function thunk startToEnd |
+	self jitDomainGateChecks ifFalse: [ ^ self skip ].
 	function := self fakeCFunction: [ cogit MoveCq: 42 R: ReceiverResultReg ].
 	cogit allocateOpcodes: 80 bytecodes: 0.
 	thunk := cogit genPrimitiveCallGate.
@@ -1190,4 +1192,24 @@ VMRISCV64JITDomainExitTest >> testUnderTheVMKeysEnilopmartEntersAMethod [
 	self assert: machineSimulator classRegisterValue equals: 7.
 	self assert: machineSimulator receiverRegisterValue equals: 13.
 	self assert: self hart curdom equals: cogit jitDomainCode
+]
+
+{ #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testPrimitiveGateWithoutGateChecksCallsWhateverTheArgumentCount [
+
+	"Without JITDOMAIN_GATE_CHECKS, the primitive gate leaves argumentCount alone"
+
+	| function thunk startToEnd |
+	self jitDomainGateChecks ifTrue: [ ^ self skip ].
+	function := self fakeCFunction: [ cogit MoveCq: 42 R: ReceiverResultReg ].
+	cogit allocateOpcodes: 80 bytecodes: 0.
+	thunk := cogit genPrimitiveCallGate.
+	cogit methodZone manageFrom: cogit fixedCodeCursor to: memory getMemoryMap codeZoneEnd.
+	startToEnd := self callThunk: thunk.
+	interpreter argumentCount: 16.
+	machineSimulator temporaryRegisterValue: (cogit jitDomainPrimitiveSlotFor: function).
+
+	self runFromTo: startToEnd.
+
+	self assert: machineSimulator receiverRegisterValue equals: 42
 ]

@@ -1314,7 +1314,7 @@ SimpleStackBasedCogit >> genCheckArgumentCountInGate [
 			.word 0x4A440006
 		ok:"
 
-	<option: #JITDOMAIN>
+	<option: #JITDOMAIN_GATE_CHECKS>
 	| jumpInRange |
 	self MoveAw: coInterpreter argumentCountAddress R: Arg0Reg.
 	self CmpCq: MaxNumArgs R: Arg0Reg.
@@ -2084,7 +2084,7 @@ SimpleStackBasedCogit >> genPrimitiveCallGate [
 	self jitDomainStartGate: self jitDomainPrimLabel.
 	self genSwitchToCStackInGate.
 	self genSaveLinkRegInGate.
-	self genCheckArgumentCountInGate.
+	self cppIf: JITDOMAIN_GATE_CHECKS ifTrue: [ self genCheckArgumentCountInGate ].
 	self genCallPrimitiveInSlot: TempReg.
 	self genRestoreLinkRegInGate.
 	self genSwitchToSmalltalkStackInGate.
@@ -2116,7 +2116,7 @@ SimpleStackBasedCogit >> genPrimitiveCallGateReturningThrough: primReturnEnilopm
 	gate := methodZoneBase.
 	self jitDomainStartGate: self jitDomainPrimLabel.
 	self genSwitchToCStackInGate.
-	self genCheckArgumentCountInGate.
+	self cppIf: JITDOMAIN_GATE_CHECKS ifTrue: [ self genCheckArgumentCountInGate ].
 	self genCallPrimitiveInSlot: TempReg.
 	self JumpLong: primReturnEnilopmart.
 	^ self jitDomainFinishGateAt: gate called: trampolineName label: self jitDomainPrimLabel

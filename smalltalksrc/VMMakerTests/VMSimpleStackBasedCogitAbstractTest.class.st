@@ -12,6 +12,7 @@ Class {
 		'stackMemoryEndAddress',
 		'isa',
 		'jitDomain',
+		'jitDomainGateChecks',
 		'obj',
 		'selectorIndex',
 		'sendAddress',
@@ -543,6 +544,21 @@ VMSimpleStackBasedCogitAbstractTest >> jitDomain: aBoolean [
 	jitDomain := aBoolean
 ]
 
+{ #category : 'accessing' }
+VMSimpleStackBasedCogitAbstractTest >> jitDomainGateChecks [
+
+	"Whether the JITDomain gates bound the offsets machine code hands the VM (JITDOMAIN_GATE_CHECKS): by default
+	 whenever the JIT generates JITDomain transitions"
+
+	^ jitDomainGateChecks ifNil: [ self jitDomain ]
+]
+
+{ #category : 'running' }
+VMSimpleStackBasedCogitAbstractTest >> jitDomainGateChecks: aBoolean [
+
+	jitDomainGateChecks := aBoolean
+]
+
 { #category : 'running' }
 VMSimpleStackBasedCogitAbstractTest >> jitDomainReservedCodeSize [
 
@@ -577,6 +593,7 @@ VMSimpleStackBasedCogitAbstractTest >> jitOptions [
 		#ISA. isa.
 		#IMMUTABILITY. false.
 		#JITDOMAIN. self jitDomain.
+		#JITDOMAIN_GATE_CHECKS. self jitDomainGateChecks.
 		#COGVM. true.
 		#bytecodeTableInitializer. #initializeBytecodeTableForSistaV1.	
 		#ObjectMemory. self memoryClass name }

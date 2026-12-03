@@ -70,6 +70,7 @@ VMClass class >> initializeMiscConstants [
 		                at: #IMMUTABILITY
 		                ifAbsent: [ true ].
 	JITDOMAIN := InitializationOptions at: #JITDOMAIN ifAbsent: [ false ].
+	JITDOMAIN_GATE_CHECKS := InitializationOptions at: #JITDOMAIN_GATE_CHECKS ifAbsent: [ false ].
 	WIN32 := InitializationOptions at: #WIN32 ifAbsent: [false].
 	PRIdSQINT := InitializationOptions at: #FormatSqInt ifAbsent: [ 'ld' ].
 	
