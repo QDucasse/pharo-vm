@@ -370,6 +370,16 @@ CoInterpreter class >> isNonArgumentImplicitReceiverVariableName: aString [
 ]
 
 { #category : 'translation' }
+CoInterpreter class >> jitDomainGateGlobalNames [
+	"The globals the gates and the enilopmarts read and write, kept one instruction away from VarBaseReg under
+	 JITDOMAIN on a page machine code has no rights on. The other globals they reach are not in cointerp.c
+	 (CStackPointer, CFramePointer and the Cogit's), or cannot be fields of struct foo without JITDOMAIN
+	 (primitiveFunctionPointer): the gates load their addresses from literals."
+
+	^ #( 'stackPointer' 'framePointer' )
+]
+
+{ #category : 'translation' }
 CoInterpreter class >> jitDomainGlobalNames [
 	"The globals machine code reads or writes, which go on a page of their own under JITDOMAIN. Machine code
 	 writes the first five; it only reads stackLimit and nextProfileTick. Every other global it reaches is
@@ -5106,12 +5116,13 @@ CoInterpreter >> validInstructionPointer: instrPointer inMethod: aMethod framePo
 
 { #category : 'cog jit support' }
 CoInterpreter >> varBaseAddress [
-	"Under JITDOMAIN, the end of the page of jitDomainGlobals (see CoInterpreter class >> jitDomainGlobalNames):
-	 machine code reaches them at negative offsets from VarBaseReg, and nothing else of the VM's"
+	"Under JITDOMAIN, the boundary between the two pages of jitDomainGlobals: the globals machine code reaches
+	 are at negative offsets from VarBaseReg, those only the gates reach at positive ones (see CoInterpreter
+	 class >> jitDomainGlobalNames and jitDomainGateGlobalNames)"
 	<api>
 	<returnTypeC: #usqInt>
 	self cppIf: JITDOMAIN
-		ifTrue: [^self cCode: '(usqInt)&jitDomainGlobals + sizeof(jitDomainGlobals)'
+		ifTrue: [^self cCode: '(usqInt)&jitDomainGlobals + JITDOMAIN_GLOBALS_PAGE_SIZE'
 					inSmalltalk: [cogit fakeVarBaseAddress]]
 		ifFalse: [^self cCode: [(self addressOf: stackPointer) asUnsignedInteger - 16r40]
 					inSmalltalk: [cogit fakeVarBaseAddress]]

@@ -311,6 +311,39 @@ VMRISCV64JITDomainTest >> testInstructionsAreConcretizedInFourBytes [
 	self assert: words asArray equals: #( 16r2000205B 16r2033005B 16r0000105B 16r800D350B 16r00BD342B 16r8C629073 16r8C6022F3 )
 ]
 
+{ #category : 'tests - encoding' }
+VMRISCV64JITDomainTest >> testGlobalsOutsideTwoKilobytesOfVarBaseAreNotReachedThroughIt [
+
+	"ld/sd x, off(x26) would need an offset outside the signed 12 bits"
+
+	| base start firstWord |
+	base := cogit varBaseAddress.
+	#( 2048 -2056 ) do: [ :offset |
+		start := self compile: [
+			cogit MoveAw: base + offset R: 10 ] bytecodes: 10.
+		firstWord := (machineSimulator memoryAt: start readNext: 4) unsignedLongAt: 1 bigEndian: false.
+		"rs1, funct3 and opcode of ld a0, off(x26)"
+		self deny: (firstWord bitAnd: 16rFF07F) equals: 16rD3003 ]
+]
+
+{ #category : 'tests - encoding' }
+VMRISCV64JITDomainTest >> testGlobalsWithinTwoKilobytesOfVarBaseAreOneInstructionAway [
+
+	"Below VarBaseReg (x26) the globals machine code reaches, above it those only the gates reach (see
+	 CoInterpreter >> varBaseAddress)"
+
+	| base start words |
+	base := cogit varBaseAddress.
+	start := self compile: [
+		cogit MoveAw: base - 8 R: 10.
+		cogit MoveAw: base + 8 R: 10.
+		cogit MoveR: 10 Aw: base - 2048.
+		cogit MoveR: 10 Aw: base + 2040 ] bytecodes: 10.
+	words := (0 to: 3) collect: [ :i | (machineSimulator memoryAt: start + (4 * i) readNext: 4) unsignedLongAt: 1 bigEndian: false ].
+	"ld a0, -8(x26); ld a0, 8(x26); sd a0, -2048(x26); sd a0, 2040(x26)"
+	self assert: words asArray equals: #( 16rFF8D3503 16r008D3503 16r80AD3023 16r7EAD3C23 )
+]
+
 { #category : 'tests - keys' }
 VMRISCV64JITDomainTest >> testKeysAreNotCheckedUntilEnabled [
 

@@ -1,5 +1,5 @@
 "
-The variables a VM class lists in jitDomainGlobalNames are referenced through JG() and, under JITDOMAIN, emitted as the fields of a struct at the end of a page of their own (CCodeGeneratorGlobalStructure >> emitJitDomainGlobalsOn:).
+The variables a VM class lists in jitDomainGlobalNames and jitDomainGateGlobalNames are referenced through JG() and JGATE() and, under JITDOMAIN, emitted as the fields of two structs on both sides of a page boundary (CCodeGeneratorGlobalStructure >> emitJitDomainGlobalsOn:).
 "
 Class {
 	#name : 'VMJITDomainGlobalsTranslationTest',
@@ -50,7 +50,7 @@ VMJITDomainGlobalsTranslationTest >> testAddressOfAJitDomainGlobalIsTheAddressOf
 ]
 
 { #category : 'tests' }
-VMJITDomainGlobalsTranslationTest >> testJitDomainGlobalsAreFieldsAtTheEndOfAPageUnderJITDOMAIN [
+VMJITDomainGlobalsTranslationTest >> testJitDomainGlobalsAreFieldsOnBothSidesOfAPageBoundaryUnderJITDOMAIN [
 
 	| variables |
 	variables := self cVariables.
@@ -59,11 +59,19 @@ VMJITDomainGlobalsTranslationTest >> testJitDomainGlobalsAreFieldsAtTheEndOfAPag
 struct jitDomainGlobalFields {
 	sqInt jitGlobal;
 };
+struct jitDomainGateGlobalFields {
+	sqInt gateGlobal;
+};
 static struct {
 	char padding[JITDOMAIN_GLOBALS_PAGE_SIZE - sizeof(struct jitDomainGlobalFields)];
 	struct jitDomainGlobalFields fields;
-} jitDomainGlobals __attribute__((aligned(JITDOMAIN_GLOBALS_PAGE_SIZE)));' withUnixLineEndings).
-	self assert: (variables includesSubstring: '# define JG(v) (jitDomainGlobals.fields.v)').
+	struct jitDomainGateGlobalFields gateFields;
+	char gatePadding[JITDOMAIN_GLOBALS_PAGE_SIZE - sizeof(struct jitDomainGateGlobalFields)];
+} jitDomainGlobals __attribute__((aligned(JITDOMAIN_GLOBALS_PAGE_SIZE)));
+_Static_assert(sizeof(jitDomainGlobals) == 2 * JITDOMAIN_GLOBALS_PAGE_SIZE, "jitDomainGlobals fills its pages");
+# define JG(v) (jitDomainGlobals.fields.v)
+# define JGATE(v) (jitDomainGlobals.gateFields.v)
+#else' withUnixLineEndings).
 	self deny: (variables includesSubstring: 'otherGlobal;
 };' withUnixLineEndings)
 ]
@@ -76,7 +84,17 @@ VMJITDomainGlobalsTranslationTest >> testJitDomainGlobalsStayOrdinaryGlobalsWith
 	self assert: (variables includesSubstring: '#if !JITDOMAIN
 _iss sqInt jitGlobal;
 #endif' withUnixLineEndings).
-	self assert: (variables includesSubstring: '# define JG(v) GIV(v)')
+	self assert: (variables includesSubstring: '#if !JITDOMAIN
+_iss sqInt gateGlobal;
+#endif' withUnixLineEndings).
+	self assert: (variables includesSubstring: '# define JG(v) GIV(v)
+# define JGATE(v) GIV(v)' withUnixLineEndings)
+]
+
+{ #category : 'tests' }
+VMJITDomainGlobalsTranslationTest >> testGateGlobalsAreReferencedThroughJGATE [
+
+	self assert: ((self cTextOf: #readGateGlobal) includesSubstring: 'return JGATE(gateGlobal)')
 ]
 
 { #category : 'tests' }

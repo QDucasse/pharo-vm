@@ -253,6 +253,15 @@ VMClass class >> isSpurMemoryManagerClass [
 ]
 
 { #category : 'translation' }
+VMClass class >> jitDomainGateGlobalNames [
+	"Answer the names of the variables that, under JITDOMAIN, go at the start of the page after those of
+	 jitDomainGlobalNames, where the gates reach them through VarBaseReg and machine code cannot (see
+	 CCodeGeneratorGlobalStructure >> emitJitDomainGlobalsOn:)"
+
+	^ #()
+]
+
+{ #category : 'translation' }
 VMClass class >> jitDomainGlobalNames [
 	"Answer the names of the variables that, under JITDOMAIN, go on a page of their own that machine code reaches
 	 through VarBaseReg (see CCodeGeneratorGlobalStructure >> emitJitDomainGlobalsOn:)"

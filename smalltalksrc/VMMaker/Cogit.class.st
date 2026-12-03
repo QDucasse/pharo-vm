@@ -9041,12 +9041,10 @@ Cogit >> jitDomainFixedCodeStart [
 Cogit >> jitDomainGateAreaSize [
 
 	"The bytes reserved at the start of the code zone for the routines the VM executes: the gates, the
-	 enilopmarts and the routines called from C. Machine code cannot execute them. 32 KB while the gates reach
-	 the globals only they use (stackPointer, the C stack pointers...) through literals, VarBaseReg reaching
-	 only jitDomainGlobals."
+	 enilopmarts and the routines called from C. Machine code cannot execute them."
 
 	<inline: true>
-	^ 32 * 1024
+	^ 16 * 1024
 ]
 
 { #category : 'jitdomain' }

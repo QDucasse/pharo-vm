@@ -546,11 +546,11 @@ VMSimpleStackBasedCogitAbstractTest >> jitDomain: aBoolean [
 { #category : 'running' }
 VMSimpleStackBasedCogitAbstractTest >> jitDomainReservedCodeSize [
 
-	"With JITDOMAIN the method zone starts after the 32 KB gate area (Cogit >> jitDomainGateAreaSize), the fixed
-	 code area that follows it on the next page, and the page setUpCogMethodEntry leaves after it for thunks"
+	"With JITDOMAIN the method zone starts after the 16 KB gate area, the fixed code area that follows it on the
+	 next page, and the page setUpCogMethodEntry leaves after it for thunks"
 
 	^ self jitDomain
-		ifTrue: [ 40 * 1024 ]
+		ifTrue: [ 24 * 1024 ]
 		ifFalse: [ 0 ]
 ]
 

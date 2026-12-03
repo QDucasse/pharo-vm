@@ -9,7 +9,8 @@ Class {
 	#instVars : [
 		'localStructDef',
 		'structDefDefine',
-		'jitDomainGlobalNames'
+		'jitDomainGlobalNames',
+		'jitDomainGateGlobalNames'
 	],
 	#category : 'Melchor',
 	#package : 'Melchor'
@@ -117,7 +118,7 @@ CCodeGeneratorGlobalStructure >> emitCVariablesOn: aStream [
 					ifFalse: [nonstruct].
 		decl := variableDeclarations at: varString ifAbsent: ['sqInt ' , varString].
 			(decl beginsWith: 'implicit') ifFalse: [
-				(self isJitDomainGlobalName: varString) ifTrue: [
+				(self isJitDomainPageName: varString) ifTrue: [
 					target nextPutAll: '#if !JITDOMAIN'; cr ].
 				decl first == $# "support cgen var: #bytecodeSetSelector declareC: '#define bytecodeSetSelector 0' hack"
 					ifTrue:
@@ -133,7 +134,7 @@ CCodeGeneratorGlobalStructure >> emitCVariablesOn: aStream [
 								[(self vmClass mustBeGlobalAndExport: varString) ifFalse:
 									[target nextPutAll: (inStruct ifTrue: ['_iss '] ifFalse: ['static '])]].
 						target nextPutAll: decl; nextPut: $;; cr].
-				(self isJitDomainGlobalName: varString) ifTrue: [
+				(self isJitDomainPageName: varString) ifTrue: [
 					target nextPutAll: '#endif'; cr ]
 			]
 		].
@@ -176,34 +177,60 @@ CCodeGeneratorGlobalStructure >> emitCVariablesOn: aStream [
 
 { #category : 'C code generator' }
 CCodeGeneratorGlobalStructure >> emitJitDomainGlobalsOn: aStream [
-	"Under JITDOMAIN, emit the variables of jitDomainGlobalNames as the fields of one struct at the end of a
-	 page of its own, so that the page can get a key of its own and VarBaseReg, set to the end of the page,
-	 reaches them at negative offsets. JG(v) names such a variable, see returnPrefixFromVariable:. Without
-	 JITDOMAIN they stay where emitCVariablesOn: puts them and JG(v) is GIV(v)."
+	"Under JITDOMAIN, emit the variables of jitDomainGlobalNames as the fields of a struct at the end of a page
+	 of its own, and those of jitDomainGateGlobalNames as the fields of a struct at the start of the next page.
+	 Each page can get a key of its own, and VarBaseReg, set to the boundary between them, reaches the first at
+	 negative offsets and the second at positive ones. JG(v) and JGATE(v) name such variables, see
+	 returnPrefixFromVariable:. Without JITDOMAIN they stay where emitCVariablesOn: puts them and both macros
+	 are GIV(v)."
 
-	| names |
+	| names gateNames |
 	names := self jitDomainGlobalNames select: [ :name | variables includes: name ].
 	names isEmpty ifTrue: [ ^ self ].
+	gateNames := self jitDomainGateGlobalNames select: [ :name | variables includes: name ].
+	gateNames do: [ :name |
+		(self placeInStructure: name) ifFalse: [
+			self error: 'JITDomain gate global ' , name , ' cannot be reached through GIV without JITDOMAIN' ] ].
 	aStream
 		nextPutAll: '#if JITDOMAIN'; cr;
-		nextPutAll: '# define JITDOMAIN_GLOBALS_PAGE_SIZE 4096'; cr;
-		nextPutAll: 'struct jitDomainGlobalFields {'; cr.
+		nextPutAll: '# define JITDOMAIN_GLOBALS_PAGE_SIZE 4096'; cr.
+	self emitJitDomainStruct: 'jitDomainGlobalFields' fields: names on: aStream.
+	gateNames isEmpty ifFalse: [
+		self emitJitDomainStruct: 'jitDomainGateGlobalFields' fields: gateNames on: aStream ].
+	aStream
+		nextPutAll: 'static struct {'; cr;
+		tab; nextPutAll: 'char padding[JITDOMAIN_GLOBALS_PAGE_SIZE - sizeof(struct jitDomainGlobalFields)];'; cr;
+		tab; nextPutAll: 'struct jitDomainGlobalFields fields;'; cr.
+	gateNames isEmpty ifFalse: [
+		aStream
+			tab; nextPutAll: 'struct jitDomainGateGlobalFields gateFields;'; cr;
+			tab; nextPutAll: 'char gatePadding[JITDOMAIN_GLOBALS_PAGE_SIZE - sizeof(struct jitDomainGateGlobalFields)];'; cr ].
+	aStream
+		nextPutAll: '} jitDomainGlobals __attribute__((aligned(JITDOMAIN_GLOBALS_PAGE_SIZE)));'; cr;
+		nextPutAll: '_Static_assert(sizeof(jitDomainGlobals) == '
+			, (gateNames isEmpty ifTrue: [ '' ] ifFalse: [ '2 * ' ])
+			, 'JITDOMAIN_GLOBALS_PAGE_SIZE, "jitDomainGlobals fills its pages");'; cr;
+		nextPutAll: '# define JG(v) (jitDomainGlobals.fields.v)'; cr.
+	gateNames isEmpty ifFalse: [
+		aStream nextPutAll: '# define JGATE(v) (jitDomainGlobals.gateFields.v)'; cr ].
+	aStream
+		nextPutAll: '#else'; cr;
+		nextPutAll: '# define JG(v) GIV(v)'; cr.
+	gateNames isEmpty ifFalse: [
+		aStream nextPutAll: '# define JGATE(v) GIV(v)'; cr ].
+	aStream nextPutAll: '#endif'; cr
+]
+
+{ #category : 'C code generator' }
+CCodeGeneratorGlobalStructure >> emitJitDomainStruct: structName fields: names on: aStream [
+
+	aStream nextPutAll: 'struct ' , structName , ' {'; cr.
 	names do: [ :name | | decl |
 		decl := variableDeclarations at: name ifAbsent: [ 'sqInt ' , name ].
 		((decl beginsWith: '#') or: [ (decl includes: $=) or: [ decl beginsWith: 'implicit' ] ]) ifTrue: [
 			self error: 'JITDomain global ' , name , ' needs a plain declaration, not ' , decl ].
 		aStream tab; nextPutAll: decl; nextPut: $;; cr ].
-	aStream
-		nextPutAll: '};'; cr;
-		nextPutAll: 'static struct {'; cr;
-		tab; nextPutAll: 'char padding[JITDOMAIN_GLOBALS_PAGE_SIZE - sizeof(struct jitDomainGlobalFields)];'; cr;
-		tab; nextPutAll: 'struct jitDomainGlobalFields fields;'; cr;
-		nextPutAll: '} jitDomainGlobals __attribute__((aligned(JITDOMAIN_GLOBALS_PAGE_SIZE)));'; cr;
-		nextPutAll: '_Static_assert(sizeof(jitDomainGlobals) == JITDOMAIN_GLOBALS_PAGE_SIZE, "jitDomainGlobals fills one page");'; cr;
-		nextPutAll: '# define JG(v) (jitDomainGlobals.fields.v)'; cr;
-		nextPutAll: '#else'; cr;
-		nextPutAll: '# define JG(v) GIV(v)'; cr;
-		nextPutAll: '#endif'; cr
+	aStream nextPutAll: '};'; cr
 ]
 
 { #category : 'C code generator' }
@@ -354,9 +381,38 @@ CCodeGeneratorGlobalStructure >> isGlobalStructureBuild [
 ]
 
 { #category : 'C code generator' }
+CCodeGeneratorGlobalStructure >> isJitDomainGateGlobalName: aName [
+
+	^ self jitDomainGateGlobalNames includes: aName asString
+]
+
+{ #category : 'C code generator' }
 CCodeGeneratorGlobalStructure >> isJitDomainGlobalName: aName [
 
 	^ self jitDomainGlobalNames includes: aName asString
+]
+
+{ #category : 'C code generator' }
+CCodeGeneratorGlobalStructure >> isJitDomainPageName: aName [
+	"Answer whether aName is a field of jitDomainGlobals under JITDOMAIN (see emitJitDomainGlobalsOn:)"
+
+	^ (self isJitDomainGlobalName: aName) or: [ self isJitDomainGateGlobalName: aName ]
+]
+
+{ #category : 'accessing' }
+CCodeGeneratorGlobalStructure >> jitDomainGateGlobalNames [
+	"See emitJitDomainGlobalsOn:"
+
+	^ jitDomainGateGlobalNames ifNil: [
+		  jitDomainGateGlobalNames := self vmClass
+			  ifNil: [ #() ]
+			  ifNotNil: [ :class | class jitDomainGateGlobalNames collect: [ :name | name asString ] ] ]
+]
+
+{ #category : 'accessing' }
+CCodeGeneratorGlobalStructure >> jitDomainGateGlobalNames: aCollection [
+
+	jitDomainGateGlobalNames := aCollection collect: [ :name | name asString ]
 ]
 
 { #category : 'accessing' }
@@ -393,8 +449,9 @@ CCodeGeneratorGlobalStructure >> placeInStructure: var [
 
 { #category : 'C code generator' }
 CCodeGeneratorGlobalStructure >> returnPrefixFromVariable: aName [
-	((variables includes: aName) and: [ self isJitDomainGlobalName: aName ]) ifTrue: [
-		^ 'JG(' , aName , ')' ].
+	(variables includes: aName) ifTrue: [
+		(self isJitDomainGlobalName: aName) ifTrue: [ ^ 'JG(' , aName , ')' ].
+		(self isJitDomainGateGlobalName: aName) ifTrue: [ ^ 'JGATE(' , aName , ')' ] ].
 	^((variables includes: aName)
 	   and: [self placeInStructure: aName])
 		ifTrue: ['GIV(',aName,')']

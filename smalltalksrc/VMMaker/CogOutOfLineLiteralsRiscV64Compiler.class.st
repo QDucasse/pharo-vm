@@ -5076,10 +5076,12 @@ CogOutOfLineLiteralsRiscV64Compiler >> instructionSizeAt: pc [
 CogOutOfLineLiteralsRiscV64Compiler >> isAddressRelativeToVarBase: varAddress [
 	<inline: true>
 	<var: #varAddress type: #usqInt>
-	"Support for addressing variables off the dedicated VarBaseReg"
+	"Support for addressing variables off the dedicated VarBaseReg: loads and stores take a signed 12-bit
+	 offset, so the variables within 2 KB below and above it (with JITDOMAIN, the two pages of
+	 jitDomainGlobals, see CoInterpreter >> varBaseAddress)"
 	^varAddress notNil
-	  and: [varAddress >= cogit varBaseAddress
-	  and: [varAddress - cogit varBaseAddress < (1 << 12)]]
+	  and: [varAddress >= (cogit varBaseAddress - (1 << 11))
+	  and: [varAddress < (cogit varBaseAddress + (1 << 11))]]
 ]
 
 { #category : 'testing' }
