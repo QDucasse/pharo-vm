@@ -542,10 +542,11 @@ If ffi is put as a separate header, slang will sort the header and put it outsid
 		aCCodeGenerator
 			removeVariable: 'extA';
 			removeVariable: 'extB' ].
+	"METHOD_CACHE_SLOTS and METHOD_CACHE_ALIGNMENT give it whole pages of its own under JITDOMAIN (see jitdomain.h)"
 	aCCodeGenerator
 		var: #methodCache
-		declareC: 'sqIntptr_t methodCache[MethodCacheSize + 1 /* '
-			, (MethodCacheSize + 1) printString , ' */]'.
+		declareC: 'sqIntptr_t methodCache[METHOD_CACHE_SLOTS /* '
+			, (MethodCacheSize + 1) printString , ' */] METHOD_CACHE_ALIGNMENT'.
 	AtCacheTotalSize isInteger ifTrue: [
 		aCCodeGenerator
 			var: #atCache

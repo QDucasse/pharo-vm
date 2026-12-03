@@ -4258,16 +4258,14 @@ Cogit >> cleanUpFailingCogCodeConstituents: cogMethodArg [
 { #category : 'jitdomain' }
 Cogit >> closeJitDomainGateArea [
 
-	"The gates are generated: what follows goes after the fixed code area. The gate area gets its own key,
-	 K_GATES, as the VM domain executes it and the JIT domain only enters it through domain calls."
+	"The gates are generated: what follows goes after the fixed code area. Seal the gate area: from now on the
+	 VM domain may execute it but no longer write it (see openJitDomainGateArea)."
 
 	<option: #JITDOMAIN>
 	methodZoneBase > self jitDomainFixedCodeStart ifTrue:
 		[self error: 'JITDomain: the gate area is too small'].
 	methodZoneBase := fixedCodeCursor.
-	self
-		cCode: [self cCall: 'jitdomainKeyGates' withArguments: {codeBase. self jitDomainFixedCodeStart}]
-		inSmalltalk: []
+	self cCode: [self cCall: 'jitdomainSealGates'] inSmalltalk: []
 ]
 
 { #category : 'accessing' }
@@ -8741,6 +8739,7 @@ Cogit >> initializeCodeZoneFrom: startAddress upTo: endAddress [
 				backEnd stopsFrom: 0 to: endAddress - 1 ].
 			self initializeProcessor ].
 	codeBase := methodZoneBase := startAddress.
+	self cppIf: JITDOMAIN ifTrue: [ self openJitDomainGateArea ].
 	minValidCallAddress := (codeBase min: coInterpreter interpretAddress)
 		                       min: coInterpreter primitiveFailAddress.
 	methodZone manageFrom: methodZoneBase to: endAddress.
@@ -10733,6 +10732,19 @@ Cogit >> openJitDomainFixedCodeArea [
 
 	<option: #JITDOMAIN>
 	fixedCodeCursor := self jitDomainFixedCodeStart
+]
+
+{ #category : 'jitdomain' }
+Cogit >> openJitDomainGateArea [
+
+	"The code zone starts at codeBase: give the gate area its key, K_GATES, before any routine is generated
+	 there, since the VM domain runs some of them right away (generateStackPointerCapture) and has no right
+	 to execute the rest of the code zone. Until closeJitDomainGateArea seals it, the VM domain may also write it."
+
+	<option: #JITDOMAIN>
+	self
+		cCode: [self cCall: 'jitdomainKeyGates' withArguments: {codeBase. self jitDomainFixedCodeStart}]
+		inSmalltalk: []
 ]
 
 { #category : 'accessing' }

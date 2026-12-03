@@ -637,6 +637,7 @@ CoInterpreter >> allocateMemoryForImage: f withHeader: header [
 	objectMemory getMemoryMap initialCodeZoneSize: cogCodeSize.
 	super allocateMemoryForImage: f withHeader: header.
 	self beforeCodeZoneInitialization.
+	self keyJitDomainMethodCache.
 
 	cogit
 		initializeCodeZoneFrom: objectMemory getMemoryMap codeZoneStart
@@ -3421,6 +3422,23 @@ CoInterpreter >> isMachineCodeFrame: theFP [
 { #category : 'debug support' }
 CoInterpreter >> isMachineCodeIP: anInstrPointer [
 	^anInstrPointer asUnsignedInteger < objectMemory getMemoryMap startOfObjectMemory
+]
+
+{ #category : 'jitdomain' }
+CoInterpreter >> keyJitDomainMethodCache [
+
+	"Machine code probes the method cache (megamorphic inline caches, perform:) but must not write it, as the
+	 VM trusts its entries, primitive function pointers included: give its pages a key machine code may only
+	 read, K_JITREAD. They hold nothing else (see jitdomain.h)."
+
+	<inline: false>
+	self cppIf: JITDOMAIN ifTrue: [
+		self
+			cCode: [
+				self cCall: 'jitdomainKeyJitRead' withArguments: {
+					self cCoerceSimple: self methodCacheAddress to: #usqInt.
+					(self cCoerceSimple: self methodCacheAddress to: #usqInt) + (self cCode: 'sizeof(methodCache)') } ]
+			inSmalltalk: [] ]
 ]
 
 { #category : 'simulation' }

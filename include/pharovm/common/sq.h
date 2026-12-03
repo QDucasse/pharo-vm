@@ -148,6 +148,8 @@ sqInt sqGetFilenameFromString(char * aCharBuffer, char * aFilenameString, sqInt 
 
 #include "sqPlatformSpecific.h"
 
+#include "jitdomain.h"
+
 /* Interpreter entry points. */
 
 sqInt checkedByteAt(sqInt byteAddress);

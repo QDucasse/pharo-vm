@@ -3,18 +3,18 @@
  * PR_RISCV_JITDOMAIN prctl.
  *
  * VM code runs in domain 0, generated code in domain 1: the VM enters it with
- * a domain call, and it leaves through the gates with domain calls back. For
- * now both have every right on every key, so the domain transitions are
- * checked (pads, labels, gates, the domain return stack) but no access is
- * restricted yet.
+ * a domain call, and it leaves through the gates with domain calls back. Domain
+ * 2 runs no code: it holds the rights of domain 1's typed accesses.
  *
- * Each memory page carries a key, which selects the rights of a domain on it:
+ * Each memory page carries a key, which selects the rights of a domain on it
+ * (see setMatrices):
  *   K_VM      0  everything not listed below: VM code and data, libc, the C
  *                stack, the stack page structs, the gates' globals
  *   K_HEAP    1  the Spur heap and the Smalltalk stack pages
  *   K_GLOBALS 2  the globals machine code reaches (jitDomainGlobals' first page)
  *   K_CODE    3  the code zone, except the gate area
  *   K_GATES   4  the gate area at the start of the code zone
+ *   K_JITREAD 5  VM data machine code reads but must not write: the method cache
  *   K_DRS     7  the domain return stacks, which QEMU keys itself
  */
 
@@ -37,15 +37,23 @@
 
 #define JD_NDOMS  8
 #define JD_DRSKEY 7         /* never accessible to any domain */
-#define JD_RWX    7         /* {X, W, R} */
+#define JD_R      1         /* rights bits {X, W, R}, R lowest */
+#define JD_W      2
+#define JD_X      4
+#define JD_RW     (JD_R | JD_W)
+#define JD_RX     (JD_R | JD_X)
+#define JD_RWX    (JD_R | JD_W | JD_X)
 
-#define JD_DOM_VM  0
-#define JD_DOM_JIT 1
+#define JD_DOM_VM         0
+#define JD_DOM_JIT        1
+#define JD_DOM_JITGLOBALS 2  /* no code runs there: the rights of JIT's typed accesses */
 
+#define JD_KEY_VM      0
 #define JD_KEY_HEAP    1
 #define JD_KEY_GLOBALS 2
 #define JD_KEY_CODE    3
 #define JD_KEY_GATES   4
+#define JD_KEY_JITREAD 5
 
 /* The size of jitDomainGlobals' pages (JITDOMAIN_GLOBALS_PAGE_SIZE in the generated sources) */
 #define JD_GLOBALS_PAGE_SIZE 4096
@@ -81,7 +89,7 @@ jdPrctl(unsigned long op, unsigned long arg)
 static void
 allocateKeys(void)
 {
-	for (long expected = JD_KEY_HEAP; expected <= JD_KEY_GATES; expected++) {
+	for (long expected = JD_KEY_HEAP; expected <= JD_KEY_JITREAD; expected++) {
 		long key = syscall(SYS_pkey_alloc, 0, 0);
 		if (key != expected) {
 			logError("JITDomain: pkey_alloc answered %ld (%s), expected key %ld",
@@ -117,7 +125,7 @@ jitdomainKeyHeap(usqInt start, usqInt end)
 		keyPages(start, end, PROT_READ | PROT_WRITE, JD_KEY_HEAP, "heap segment");
 }
 
-/* The code zone (see allocateJITMemory); its gate area gets its own key once the gates are generated */
+/* The code zone (see allocateJITMemory); its gate area then gets its own key (see jitdomainKeyGates) */
 void
 jitdomainKeyCode(usqInt start, usqInt end)
 {
@@ -125,45 +133,78 @@ jitdomainKeyCode(usqInt start, usqInt end)
 		keyPages(start, end, PROT_READ | PROT_WRITE | PROT_EXEC, JD_KEY_CODE, "code zone");
 }
 
-/* The gate area, once its routines are generated (see Cogit >> closeJitDomainGateArea) */
+/* The gate area, before its routines are generated (see Cogit >> initializeCodeZoneFrom:upTo:) */
 void
 jitdomainKeyGates(usqInt start, usqInt end)
 {
 	keyPages(start, end, PROT_READ | PROT_WRITE | PROT_EXEC, JD_KEY_GATES, "gate area");
 }
 
+/* The method cache, page aligned (see CoInterpreter >> keyJitDomainMethodCache) */
+void
+jitdomainKeyJitRead(usqInt start, usqInt end)
+{
+	keyPages(start, end, PROT_READ | PROT_WRITE, JD_KEY_JITREAD, "method cache");
+}
+
 /* The stack page structs, above the stack pages in the same mapping (see CoInterpreter >> captureJitDomainStackZone) */
 void
 jitdomainKeyVM(usqInt start, usqInt end)
 {
-	keyPages(start, end, PROT_READ | PROT_WRITE, 0, "VM data");
+	keyPages(start, end, PROT_READ | PROT_WRITE, JD_KEY_VM, "VM data");
 }
 
-/* Once per process, before any domain instruction runs */
-void
-jitdomainEnable(void)
+/*
+ * The rights of the domains on the keys. The VM domain writes the gate area
+ * while it generates its routines, and only executes it once it is sealed.
+ */
+static void
+setMatrices(int gatesSealed)
 {
 	struct jitdomain_matrices m;
 
-	if (jdPrctl(PR_JITDOMAIN_ENABLE, 0)) {
-		logError("JITDomain: PR_JITDOMAIN_ENABLE failed (%s); this VM needs a RISC-V hart with JITDomain",
-			strerror(errno));
-		exit(1);
-	}
-
 	memset(&m, 0, sizeof(m));
-	for (unsigned key = 0; key < JD_DRSKEY; key++) {
-		setRights(&m, JD_DOM_VM, key, JD_RWX);
-		setRights(&m, JD_DOM_JIT, key, JD_RWX);
-	}
+	setRights(&m, JD_DOM_VM, JD_KEY_VM, JD_RWX);
+	setRights(&m, JD_DOM_VM, JD_KEY_HEAP, JD_RW);
+	setRights(&m, JD_DOM_VM, JD_KEY_GLOBALS, JD_RW);
+	setRights(&m, JD_DOM_VM, JD_KEY_CODE, JD_RW);
+	setRights(&m, JD_DOM_VM, JD_KEY_GATES, gatesSealed ? JD_RX : JD_RWX);
+	setRights(&m, JD_DOM_VM, JD_KEY_JITREAD, JD_RW);
+	setRights(&m, JD_DOM_JIT, JD_KEY_HEAP, JD_RW);
+	setRights(&m, JD_DOM_JIT, JD_KEY_CODE, JD_RX);
+	setRights(&m, JD_DOM_JIT, JD_KEY_JITREAD, JD_R);
+	setRights(&m, JD_DOM_JITGLOBALS, JD_KEY_GLOBALS, JD_RW);
 	for (unsigned d = 0; d < JD_NDOMS; d++)
 		m.dtarget |= (uint64_t)d << (3 * d);
+	/* JIT's typed accesses use JITGLOBALS' rights: the only way it reaches K_GLOBALS */
+	m.dtarget &= ~(7ULL << (3 * JD_DOM_JIT));
+	m.dtarget |= (uint64_t)JD_DOM_JITGLOBALS << (3 * JD_DOM_JIT);
 	m.dgate = 1ULL << (8 * JD_DOM_VM + JD_DOM_JIT) | 1ULL << (8 * JD_DOM_JIT + JD_DOM_VM);
 
 	if (jdPrctl(PR_JITDOMAIN_SET_MATRICES, (unsigned long)&m)) {
 		logError("JITDomain: PR_JITDOMAIN_SET_MATRICES failed (%s)", strerror(errno));
 		exit(1);
 	}
+}
+
+/* The gate area's routines are generated: the VM domain may no longer write it (see Cogit >> closeJitDomainGateArea) */
+void
+jitdomainSealGates(void)
+{
+	setMatrices(1);
+	logDebug("JITDomain: gate area sealed");
+}
+
+/* Once per process, before any domain instruction runs */
+void
+jitdomainEnable(void)
+{
+	if (jdPrctl(PR_JITDOMAIN_ENABLE, 0)) {
+		logError("JITDomain: PR_JITDOMAIN_ENABLE failed (%s); this VM needs a RISC-V hart with JITDomain",
+			strerror(errno));
+		exit(1);
+	}
+	setMatrices(0);
 
 	allocateKeys();
 	jitdomainEnabled = 1;
