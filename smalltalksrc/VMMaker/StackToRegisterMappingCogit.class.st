@@ -2035,6 +2035,32 @@ StackToRegisterMappingCogit >> genMethodAbortTrampolineFor: numArgs [
 		appendOpcodes: true
 ]
 
+{ #category : 'bytecode generator support' }
+StackToRegisterMappingCogit >> genMoveSpecialObjectsOopThroughGateToReg: reg [
+
+	"Machine code cannot read specialObjectsOop: call the gate that answers it in TempReg (see
+	 genSpecialObjectsOopGate). Only bytecodes that need a frame use it, so the call may clobber the link
+	 register. Not inlined, so that its locals stay out of the bytecode generators without JITDOMAIN"
+
+	<option: #JITDOMAIN>
+	<inline: false>
+	self CallRT: ceSpecialObjectsOopTrampoline.
+	self MoveR: TempReg R: reg.
+	^ 0
+]
+
+{ #category : 'bytecode generator support' }
+StackToRegisterMappingCogit >> genMoveSpecialObjectsOopToReg: reg [
+
+	"Load specialObjectsOop into reg, through a gate under JITDOMAIN. The move is written after the cppIf:
+	 rather than in an ifFalse: branch, so that its locals are used in both builds"
+
+	<inline: false>
+	self cppIf: JITDOMAIN ifTrue: [ ^ self genMoveSpecialObjectsOopThroughGateToReg: reg ].
+	self MoveAw: objectMemory specialObjectsArrayAddress R: reg.
+	^ 0
+]
+
 { #category : 'initialization' }
 StackToRegisterMappingCogit >> genPICAbortTrampolineFor: numArgs [
 	"Generate the abort for a PIC.  This abort performs either a call of
@@ -2140,7 +2166,7 @@ StackToRegisterMappingCogit >> genPushActiveProcessBytecode [
 		activeProcess := scheduler[activeProcessIndex].
 		push(activeProcess)
 	"
-	self MoveAw: objectMemory specialObjectsArrayAddress R: freeReg.
+	self genMoveSpecialObjectsOopToReg: freeReg.
 	objectRepresentation
 		genLoadSlot: SchedulerAssociation
 		sourceReg: freeReg

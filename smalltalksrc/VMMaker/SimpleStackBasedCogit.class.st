@@ -13,6 +13,7 @@ Class {
 		'ceCheckProfileTickTrampoline',
 		'ceMcprimHashMultiplyTrampoline',
 		'ceSendFromInLineCacheMissTrampoline',
+		'ceSpecialObjectsOopTrampoline',
 		'jitDomainPrimitiveFunctions',
 		'jitDomainPrimitiveSlotsInUse',
 		'primSetFunctionLabel',
@@ -75,6 +76,9 @@ SimpleStackBasedCogit class >> declareCVarsIn: aCCodeGenerator [
 			declareC: 'sqInt externalPrimJumpOffsets[MaxNumArgs + 1]';
 		var: #externalSetPrimOffsets
 			declareC: 'sqInt externalSetPrimOffsets[MaxNumArgs + 1]';
+		"Only machine code under JITDOMAIN calls it"
+		var: #ceSpecialObjectsOopTrampoline
+			declareC: '#if JITDOMAIN\static sqInt ceSpecialObjectsOopTrampoline;\#endif' withCRs;
 		"The size is jitDomainPrimitiveSlots"
 		var: #jitDomainPrimitiveFunctions
 			declareC: 'static usqInt jitDomainPrimitiveFunctions[5120]';
@@ -2734,6 +2738,28 @@ SimpleStackBasedCogit >> genSistaExtStoreReceiverVariableBytecode [
 	^ self genSistaExtStoreAndPopReceiverVariableBytecodePopBoolean: false
 ]
 
+{ #category : 'jitdomain' }
+SimpleStackBasedCogit >> genSpecialObjectsOopGate [
+
+	"Generate a gate that answers specialObjectsOop in TempReg, and answer its thunk. specialObjectsOop is a
+	 variable of the VM, which machine code cannot read; the objects it leads to are in the heap, which machine
+	 code reads anyway (see StackToRegisterMappingCogit >> genPushActiveProcessBytecode). The gate touches
+	 neither stack, so it stays on the Smalltalk stack, and it clobbers only TempReg and the registers the
+	 thunk and the call already clobber:
+		domlpad 0, LBL_GATE
+		reload VarBaseReg
+		ld   TempReg, specialObjectsOop
+		domret"
+
+	<option: #JITDOMAIN>
+	| gate |
+	gate := methodZoneBase.
+	self jitDomainStartGate: self jitDomainGateLabel.
+	self MoveAw: objectMemory specialObjectsArrayAddress R: TempReg.
+	self genGateReturn.
+	^ self jitDomainFinishGateAt: gate called: 'ceSpecialObjectsOopTrampoline' label: self jitDomainGateLabel
+]
+
 { #category : 'bytecode generators' }
 SimpleStackBasedCogit >> genSpecialSelectorClass [
 	self MoveMw: 0 r: SPReg R: SendNumArgsReg.
@@ -3050,7 +3076,8 @@ SimpleStackBasedCogit >> generateJitDomainPrimitiveGates [
 
 	"Generate the gates through which machine code calls C directly: the primitives (see
 	 compileInterpreterPrimitive:flags:), ceCheckProfileTick, the machine-code primitives, the primitive retry
-	 (see maybeCompileRetryOnPrimitiveFail:) and the megamorphic IC miss (see compileMegamorphicIC:numArgs:).
+	 (see maybeCompileRetryOnPrimitiveFail:) and the megamorphic IC miss (see compileMegamorphicIC:numArgs:),
+	 and the gate that answers specialObjectsOop (see genSpecialObjectsOopGate).
 	 Follows generateEnilopmarts, which generates cePrimReturnEnterCogCode."
 
 	<option: #JITDOMAIN>
@@ -3079,7 +3106,8 @@ SimpleStackBasedCogit >> generateJitDomainPrimitiveGates [
 			cCode: [ #ceSendFromInLineCacheMiss: asUnsignedIntegerPtr ]
 			inSmalltalk: [ self simulatedTrampolineFor: #ceSendFromInLineCacheMiss: ])
 		called: 'ceSendFromInLineCacheMissTrampoline'
-		returns: false
+		returns: false.
+	ceSpecialObjectsOopTrampoline := self genSpecialObjectsOopGate
 ]
 
 { #category : 'initialization' }

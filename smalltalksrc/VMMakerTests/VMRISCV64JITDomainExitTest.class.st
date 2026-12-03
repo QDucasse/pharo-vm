@@ -910,7 +910,7 @@ VMRISCV64JITDomainExitTest >> testRunTimeLayout [
 	   'ceCheckForInterruptsTrampoline' 'ceReturnToInterpreterTrampoline' 'ceBaseFrameReturnTrampoline'
 	   'ceCallPrimitiveTrampoline' 'ceCallPrimitiveMayCallBackTrampoline' 'ceCheckProfileTickTrampoline'
 	   'ceMcprimHashMultiplyTrampoline' 'ceCheckAndMaybeRetryPrimitiveTrampoline'
-	   'ceSendFromInLineCacheMissTrampoline' ) do: [ :name |
+	   'ceSendFromInLineCacheMissTrampoline' 'ceSpecialObjectsOopTrampoline' ) do: [ :name |
 		| addresses |
 		addresses := self addressesNamed: name.
 		self assert: addresses size equals: 2.
@@ -939,6 +939,29 @@ VMRISCV64JITDomainExitTest >> testSendsAreLinkedToThunks [
 	self assert: ((cogit instVarNamed: 'superSendTrampolines') at: 3) equals: (cogit instVarNamed: 'lastSend').
 	self assert: (cogit instVarNamed: 'lastSend') < cogit methodZoneBase.
 	self assert: (cogit instVarNamed: 'firstSend') >= cogit jitDomainFixedCodeStart
+]
+
+{ #category : 'tests' }
+VMRISCV64JITDomainExitTest >> testSpecialObjectsOopGateAnswersItInTempReg [
+
+	"Machine code cannot read specialObjectsOop: the gate reads it and answers it in TempReg, and leaves the
+	 registers the register allocator hands out alone"
+
+	| startToEnd |
+	self generateRunTime.
+	startToEnd := self callThunk: (cogit instVarNamed: 'ceSpecialObjectsOopTrampoline').
+	machineSimulator
+		receiverRegisterValue: 16r1234;
+		arg0RegisterValue: 16r5678.
+
+	self runFromTo: startToEnd.
+
+	self assert: machineSimulator x22 equals: memory specialObjectsOop.
+	self assert: machineSimulator receiverRegisterValue equals: 16r1234.
+	self assert: machineSimulator arg0RegisterValue equals: 16r5678.
+	self assert: machineSimulator classRegisterValue equals: 7.
+	self assert: self hart curdom equals: cogit jitDomainCode.
+	self assert: self hart drsDepth equals: 0
 ]
 
 { #category : 'tests' }

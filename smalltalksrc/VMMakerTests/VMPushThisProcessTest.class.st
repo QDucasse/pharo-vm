@@ -11,6 +11,12 @@ VMPushThisProcessTest >> setUp [
 
 	super setUp.
 	wordSize = 4 ifTrue: [ self skip ].
+	self jitDomain ifTrue: [
+		"The bytecode calls the gate that answers specialObjectsOop. The method goes after the gate's thunk, in
+		 the fixed code area, where code runs in the JIT domain"
+		cogit allocateOpcodes: 80 bytecodes: 0.
+		cogit instVarNamed: 'ceSpecialObjectsOopTrampoline' put: cogit genSpecialObjectsOopGate.
+		cogit methodZone manageFrom: cogit fixedCodeCursor to: memory getMemoryMap codeZoneEnd ]
 
 ]
 
