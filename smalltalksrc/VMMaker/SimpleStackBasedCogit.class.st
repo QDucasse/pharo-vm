@@ -1302,6 +1302,19 @@ SimpleStackBasedCogit >> genCallPrimitiveInSlot: slotReg [
 ]
 
 { #category : 'jitdomain' }
+SimpleStackBasedCogit >> isJitDomainSendNumArgsInBounds: numArgs [
+
+	"With JITDOMAIN_GATE_CHECKS the send gates stop on an argument count above MaxNumArgs or negative (see
+	 genCheckSendNumArgsInGate). Extended send bytecodes can encode such counts, but no method takes more than
+	 MaxNumArgs arguments: leave methods with such sends to the interpreter, where they end in
+	 doesNotUnderstand:, so machine code never passes such a count"
+
+	<inline: true>
+	self cppIf: JITDOMAIN_GATE_CHECKS ifTrue: [ ^ numArgs between: 0 and: MaxNumArgs ].
+	^ true
+]
+
+{ #category : 'jitdomain' }
 SimpleStackBasedCogit >> genCheckArgumentCountInGate [
 
 	"Stop unless argumentCount is at most MaxNumArgs. Machine code sets it before calling a primitive, and
@@ -1526,6 +1539,7 @@ SimpleStackBasedCogit >> genExtSendBytecode [
 	extA := 0.
 	nArgs := (byte1 bitAnd: 7) + (extB << 3).
 	extB := 0.
+	(self isJitDomainSendNumArgsInBounds: nArgs) ifFalse: [ ^ ShouldNotJIT ].
 	numExtB := 0.
 	^self genSend: litIndex numArgs: nArgs
 ]
@@ -1540,6 +1554,7 @@ SimpleStackBasedCogit >> genExtSendSuperBytecode [
 	extA := 0.
 	nArgs := (byte1 bitAnd: 7) + (extB << 3).
 	extB := 0.
+	(self isJitDomainSendNumArgsInBounds: nArgs) ifFalse: [ ^ ShouldNotJIT ].
 	numExtB := 0.
 	^isDirected
 		ifTrue: [self genSendDirectedSuper: litIndex numArgs: nArgs]

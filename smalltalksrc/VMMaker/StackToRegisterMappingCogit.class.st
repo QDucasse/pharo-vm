@@ -2490,7 +2490,9 @@ StackToRegisterMappingCogit >> genSendSuper: selectorIndex numArgs: numArgs [
 
 { #category : 'initialization' }
 StackToRegisterMappingCogit >> genSendTrampolineFor: aRoutine numArgs: numArgs called: aString arg: regOrConst0 arg: regOrConst1 arg: regOrConst2 arg: regOrConst3 [
-	"Generate a trampoline with four arguments.
+	"Generate a send trampoline with four arguments, pushing the register arguments of sends of up to numRegArgs
+	 arguments. The one for sends of NumSendTrampolines - 1 arguments or more takes the count in SendNumArgsReg:
+	 with JITDOMAIN_GATE_CHECKS, its gate bounds it first.
 	 Hack: a negative value indicates an abstract register, a non-negative value indicates a constant."
 	<var: #aRoutine type: #'void *'>
 	<var: #aString type: #'char *'>
@@ -2498,6 +2500,9 @@ StackToRegisterMappingCogit >> genSendTrampolineFor: aRoutine numArgs: numArgs c
 	<inline: false>
 	startAddress := methodZoneBase.
 	self zeroOpcodeIndexForGate.
+	"Before the pushes, which may use SendNumArgsReg as scratch"
+	self cppIf: JITDOMAIN_GATE_CHECKS ifTrue: [
+		numArgs >= (NumSendTrampolines - 1) ifTrue: [ self genCheckSendNumArgsInGate ] ].
 	backEnd genPushRegisterArgsForNumArgs: numArgs scratchReg: SendNumArgsReg.
 	objectRepresentation selectorIndexDereferenceRoutine ifNotNil: [:routine| 
 		backEnd hasLinkRegister ifTrue: [self PushR: LinkReg].

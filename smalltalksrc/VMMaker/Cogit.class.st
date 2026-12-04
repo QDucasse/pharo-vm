@@ -6493,6 +6493,27 @@ Cogit >> genCheckStackPointersInGate [
 ]
 
 { #category : 'jitdomain' }
+Cogit >> genCheckSendNumArgsInGate [
+
+	"Stop unless SendNumArgsReg is at most MaxNumArgs. Machine code passes the argument count of a send in it,
+	 and the VM uses it as an offset from stackPointer that nothing bounds (ceSend:super:to:numArgs: writes the
+	 unforwarded receiver at stackPointer + numArgs + 1 words). The Cogit compiles no send of more arguments
+	 (see SimpleStackBasedCogit >> isJitDomainSendNumArgsInBounds:). Unsigned, so a negative count stops too:
+			bleu SendNumArgsReg, #MaxNumArgs, ok
+			ebreak
+			.word 0x4A440007
+		ok:"
+
+	<option: #JITDOMAIN_GATE_CHECKS>
+	| jumpInRange |
+	self CmpCq: MaxNumArgs R: SendNumArgsReg.
+	jumpInRange := self JumpBelowOrEqual: 0.
+	self genJitDomainStop: self jitDomainStopSendNumArgs.
+	jumpInRange jmpTarget: self Label.
+	^ 0
+]
+
+{ #category : 'jitdomain' }
 Cogit >> genEnterMachineCode [
 
 	"End an enilopmart: enter the JIT domain through the resume stub, which checks the target in TempReg and
@@ -8158,12 +8179,37 @@ Cogit >> generateRunTimeTrampolines [
 ]
 
 { #category : 'initialization' }
+Cogit >> genSendTrampolineFor: aRoutine numArgs: numArgs called: aString arg: regOrConst0 arg: regOrConst1 arg: regOrConst2 arg: regOrConst3 [
+	"Generate a send trampoline with four arguments. The one for sends of NumSendTrampolines - 1 arguments or more
+	 takes the count in SendNumArgsReg: with JITDOMAIN_GATE_CHECKS, its gate bounds it first.
+	 Hack: a negative value indicates an abstract register, a non-negative value indicates a constant."
+	<var: #aRoutine type: #'void *'>
+	<var: #aString type: #'char *'>
+	<inline: false>
+	self zeroOpcodeIndexForGate.
+	self cppIf: JITDOMAIN_GATE_CHECKS ifTrue: [
+		numArgs >= (NumSendTrampolines - 1) ifTrue: [ self genCheckSendNumArgsInGate ] ].
+	^self genTrampolineFor: aRoutine
+		called: aString
+		numArgs: 4
+		arg: regOrConst0
+		arg: regOrConst1
+		arg: regOrConst2
+		arg: regOrConst3
+		regsToSave: self emptyRegisterMask
+		pushLinkReg: true
+		resultReg: NoReg
+		appendOpcodes: true
+]
+
+{ #category : 'initialization' }
 Cogit >> generateSendTrampolines [
 	0 to: NumSendTrampolines - 1 do:
 		[:numArgs|
 		ordinarySendTrampolines
 			at: numArgs
-			put: (self genTrampolineFor: #ceSend:super:to:numArgs:
+			put: (self genSendTrampolineFor: #ceSend:super:to:numArgs:
+					  numArgs: numArgs
 					  called: (self trampolineName: 'ceSend' numArgs: numArgs)
 					  arg: ClassReg
 					  arg: (self trampolineArgConstant: false)
@@ -8176,7 +8222,8 @@ Cogit >> generateSendTrampolines [
 			[:numArgs|
 			directedSuperSendTrampolines
 				at: numArgs
-				put: (self genTrampolineFor: #ceSend:above:to:numArgs:
+				put: (self genSendTrampolineFor: #ceSend:above:to:numArgs:
+						  numArgs: numArgs
 						  called: (self trampolineName: 'ceDirectedSuperSend' numArgs: numArgs)
 						  arg: ClassReg
 						  arg: TempReg
@@ -8184,7 +8231,8 @@ Cogit >> generateSendTrampolines [
 						  arg: (self numArgsOrSendNumArgsReg: numArgs)).
 			directedSuperBindingSendTrampolines
 				at: numArgs
-				put: (self genTrampolineFor: #ceSend:aboveClassBinding:to:numArgs:
+				put: (self genSendTrampolineFor: #ceSend:aboveClassBinding:to:numArgs:
+						  numArgs: numArgs
 						  called: (self trampolineName: 'ceDirectedSuperBindingSend' numArgs: numArgs)
 						  arg: ClassReg
 						  arg: TempReg
@@ -8195,7 +8243,8 @@ Cogit >> generateSendTrampolines [
 		[:numArgs|
 		superSendTrampolines
 			at: numArgs
-			put: (self genTrampolineFor: #ceSend:super:to:numArgs:
+			put: (self genSendTrampolineFor: #ceSend:super:to:numArgs:
+					  numArgs: numArgs
 					  called: (self trampolineName: 'ceSuperSend' numArgs: numArgs)
 					  arg: ClassReg
 					  arg: (self trampolineArgConstant: true)
@@ -9233,6 +9282,16 @@ Cogit >> jitDomainStopReturned [
 
 	<inline: true>
 	^ 3
+]
+
+{ #category : 'jitdomain' }
+Cogit >> jitDomainStopSendNumArgs [
+
+	"Reason for genJitDomainStop:: the argument count of a send, which machine code passes in SendNumArgsReg to the
+	 trampolines for sends of NumSendTrampolines - 1 arguments or more, is above MaxNumArgs or negative"
+
+	<inline: true>
+	^ 7
 ]
 
 { #category : 'jitdomain' }

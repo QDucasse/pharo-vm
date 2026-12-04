@@ -1213,3 +1213,101 @@ VMRISCV64JITDomainExitTest >> testPrimitiveGateWithoutGateChecksCallsWhateverThe
 
 	self assert: machineSimulator receiverRegisterValue equals: 42
 ]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainExitTest >> methodSendingWithNumArgs: numArgs [
+
+	"A method that pushes the receiver and numArgs arguments, sends its first literal with an extended send, whose
+	 argument count takes an Extend B prefix (16rE1), and returns the result"
+
+	| pushes |
+	pushes := ByteArray new: numArgs + 1 withAll: 16r4C. "push self"
+	^ methodBuilder
+		newMethod;
+		literals: { memory nilObject. memory nilObject };
+		bytecodes: pushes , { 16rE1. numArgs >> 3. 16rEA. numArgs bitAnd: 7. 16r5C } asByteArray;
+		buildMethod
+]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainExitTest >> sendNumArgsStopIn: aName [
+
+	"The address of the word after the ebreak of the send count check in the send gate aName, or nil. The gates of
+	 the run-time are at most 64 instructions long"
+
+	| gate |
+	gate := (self addressesNamed: aName) first.
+	^ (0 to: 63)
+		detect: [ :i | (self wordAt: gate + (4 * i)) = (cogit jitDomainStopMarker + cogit jitDomainStopSendNumArgs) ]
+		ifFound: [ :i | gate + (4 * i) ]
+		ifNone: [ nil ]
+]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainExitTest >> runSendGate: aName withNumArgs: numArgs [
+
+	"Call the thunk of the send gate aName with numArgs in SendNumArgsReg, until just past its send count check"
+
+	| startToEnd |
+	startToEnd := self callThunk: (self addressesNamed: aName) second.
+	"Machine code calls the thunk from the JIT domain, with an empty domain return stack, also after a gate stopped"
+	self hart
+		curdom: cogit jitDomainCode;
+		dsp: self base.
+	machineSimulator sendNumberOfArgumentsRegisterValue: numArgs.
+	self runFromTo: startToEnd key -> ((self sendNumArgsStopIn: aName) + 4)
+]
+
+{ #category : 'tests - gate checks' }
+VMRISCV64JITDomainExitTest >> testMethodSendingMoreThanMaxNumArgsIsLeftToTheInterpreter [
+
+	"Under gate checks, the send gates stop on a count above MaxNumArgs: the Cogit compiles no such send"
+
+	self jitDomainGateChecks ifFalse: [ ^ self skip ].
+	self generateRunTime.
+	cogit computeEntryOffsets.
+	self assert: (cogit cog: (self methodSendingWithNumArgs: 15) selector: memory nilObject) notNil.
+	self assert: (cogit cog: (self methodSendingWithNumArgs: 16) selector: memory nilObject) isNil
+]
+
+{ #category : 'tests - gate checks' }
+VMRISCV64JITDomainExitTest >> testMethodSendingMoreThanMaxNumArgsIsCompiledWithoutGateChecks [
+
+	self jitDomainGateChecks ifTrue: [ ^ self skip ].
+	self generateRunTime.
+	cogit computeEntryOffsets.
+	self assert: (cogit cog: (self methodSendingWithNumArgs: 16) selector: memory nilObject) notNil
+]
+
+{ #category : 'tests - gate checks' }
+VMRISCV64JITDomainExitTest >> testSendGateAcceptsTheLargestNumArgs [
+
+	self jitDomainGateChecks ifFalse: [ ^ self skip ].
+	self generateRunTime.
+	self runSendGate: 'ceSendNArgs' withNumArgs: 15.
+	self assert: machineSimulator instructionPointerRegisterValue equals: (self sendNumArgsStopIn: 'ceSendNArgs') + 4
+]
+
+{ #category : 'tests - gate checks' }
+VMRISCV64JITDomainExitTest >> testSendGatesStopOnANumArgsOutOfBounds [
+
+	"The four send gates that take the count in SendNumArgsReg"
+
+	self jitDomainGateChecks ifFalse: [ ^ self skip ].
+	self generateRunTime.
+	#( 'ceSendNArgs' 'ceSuperSendNArgs' 'ceDirectedSuperSendNArgs' 'ceDirectedSuperBindingSendNArgs' ) do: [ :name |
+		"-1, as the register holds it"
+		{ 16. (1 << 64) - 1 } do: [ :numArgs |
+			"Unicorn reports the ebreak as an invalid instruction"
+			self should: [ self runSendGate: name withNumArgs: numArgs ] raise: UnicornError.
+			self assertStoppedFor: cogit jitDomainStopSendNumArgs ] ]
+]
+
+{ #category : 'tests - gate checks' }
+VMRISCV64JITDomainExitTest >> testSendGatesWithoutGateChecksDoNotCheckNumArgs [
+
+	self jitDomainGateChecks ifTrue: [ ^ self skip ].
+	self generateRunTime.
+	#( 'ceSendNArgs' 'ceSuperSendNArgs' 'ceDirectedSuperSendNArgs' 'ceDirectedSuperBindingSendNArgs' ) do: [ :name |
+		self assert: (self sendNumArgsStopIn: name) isNil ]
+]
