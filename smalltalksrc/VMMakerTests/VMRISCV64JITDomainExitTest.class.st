@@ -1311,3 +1311,23 @@ VMRISCV64JITDomainExitTest >> testSendGatesWithoutGateChecksDoNotCheckNumArgs [
 	#( 'ceSendNArgs' 'ceSuperSendNArgs' 'ceDirectedSuperSendNArgs' 'ceDirectedSuperBindingSendNArgs' ) do: [ :name |
 		self assert: (self sendNumArgsStopIn: name) isNil ]
 ]
+
+{ #category : 'tests - stack zone' }
+VMRISCV64JITDomainExitTest >> testStackZoneHasAGuardPageBelowThePageStructs [
+
+	"The VM reads and writes up to FoxCallerSavedIP + 256 words above a frame pointer the gates accepted (a frame's
+	 receiver, cmNumArgs being 8 bits). From the top slot, that ends below the guard page, a memory page of its own
+	 between the stack pages and their structs"
+
+	| stackPages top structs guard |
+	stackPages := interpreter stackPages.
+	top := stackPages highestStackAddress.
+	structs := (stackPages stackPageAt: 0) address.
+	guard := structs - stackPages jitDomainStackGuardBytes.
+	self assert: stackPages jitDomainStackGuardBytes equals: 4096.
+	self assert: guard \\ 4096 equals: 0.
+	self assert: guard > (top + self wordSize + (256 * self wordSize)).
+	self
+		assert: (stackPages stackPageAt: interpreter numStkPages - 1) address + (interpreter sizeof: VMStackPage)
+		<= (stackPages minStackAddress + interpreter computeStackZoneSize)
+]

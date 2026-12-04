@@ -27,6 +27,10 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
+#if !defined(MAP_FIXED_NOREPLACE)
+# define MAP_FIXED_NOREPLACE 0
+#endif
+
 #include "pharovm/pharo.h"
 #include "pharovm/debug.h"
 
@@ -152,6 +156,32 @@ void
 jitdomainKeyVM(usqInt start, usqInt end)
 {
 	keyPages(start, end, PROT_READ | PROT_WRITE, JD_KEY_VM, "VM data");
+}
+
+/*
+ * Guard pages around the Smalltalk stack pages (see CoInterpreter >> captureJitDomainStackZone). The gates only
+ * check that the stack and frame pointers machine code hands them lie in the stack pages, and the VM then reads
+ * and writes at offsets from them: an offset that leaves the zone faults on a guard instead of reaching VM data.
+ * One page is mapped below the zone, which starts at stackStart; topGuard is the page between the stack pages and
+ * their structs, inside the zone's mapping.
+ */
+void
+jitdomainGuardStackZone(usqInt stackStart, usqInt topGuard)
+{
+	usqInt pageSize = getpagesize();
+	void *below = (void *)(stackStart - pageSize);
+	/* Without MAP_FIXED_NOREPLACE the address is a hint, never replacing a mapping: checked below either way */
+	void *guard = mmap(below, pageSize, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+
+	if (guard != below) {
+		logError("JITDomain: cannot map the guard page [%p, %p) below the stack pages (%s)",
+			below, (void *)stackStart, guard == MAP_FAILED ? strerror(errno) : "placed elsewhere");
+		if (guard != MAP_FAILED)
+			munmap(guard, pageSize);
+		exit(1);
+	}
+	logDebug("JITDomain: guard page below the stack pages [%p, %p)", below, (void *)stackStart);
+	keyPages(topGuard, topGuard + pageSize, PROT_NONE, JD_KEY_VM, "guard page above the stack pages");
 }
 
 /*

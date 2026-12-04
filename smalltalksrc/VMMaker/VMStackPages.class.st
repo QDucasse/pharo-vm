@@ -113,8 +113,19 @@ VMStackPages >> couldBeFramePointer: pointer [
 VMStackPages >> extraStackBytes [
 	"See initializeStack:numSlots:pageSize:stackLimitOffset:stackPageHeadroom:
 	``Because stack pages grow down...''.
-	 The rest is room to start the page structs on a page boundary of their own."
-	^objectMemory wordSize + self pageStructAlignment - 1
+	 The rest is room to start the page structs on a page boundary of their own, and under
+	 JITDOMAIN for the guard page below them."
+	^objectMemory wordSize + self pageStructAlignment - 1 + self jitDomainStackGuardBytes
+]
+
+{ #category : 'jitdomain' }
+VMStackPages >> jitDomainStackGuardBytes [
+	"With JITDOMAIN, the bytes of the guard page between the stack pages and their structs (see
+	 initializeStack:numSlots:pageSize:). The VM keeps it inaccessible (see
+	 CoInterpreter >> captureJitDomainStackZone)."
+	<inline: true>
+	self cppIf: JITDOMAIN ifTrue: [ ^ self pageStructAlignment ].
+	^ 0
 ]
 
 { #category : 'page access' }
@@ -193,11 +204,18 @@ VMStackPages >> initializeStack: theStackPages numSlots: stackSlots pageSize: sl
 	 The array then starts on the next page boundary, so that no memory page holds both stack
 	 frames and page structs: under JITDOMAIN the frames are reachable from machine code and
 	 the structs are not, and the hardware assigns keys per page.  theStackPages is mmapped,
-	 hence page aligned."
+	 hence page aligned.
+	 Under JITDOMAIN a guard page lies between the two. The gates only check that the stack and
+	 frame pointers machine code hands them lie in the stack pages, and the VM reads and writes
+	 at offsets above them, up to FoxCallerSavedIP + 256 words above a frame pointer (a frame's
+	 receiver, cmNumArgs being 8 bits). From the top slot, such an offset lands in the padding up
+	 to the page boundary, which machine code can write anyway, or in the guard, which faults: it
+	 never reaches the structs."
 	alignMask := self pageStructAlignment - 1.
 	self assert: ((self oopForPointer: theStackPages) bitAnd: alignMask) = 0.
 	structsOffset := numPages * bytesPerPage + objectMemory wordSize.
-	pageStructBase := theStackPages + (structsOffset + alignMask bitClear: alignMask).
+	pageStructBase := theStackPages + (structsOffset + alignMask bitClear: alignMask)
+						+ self jitDomainStackGuardBytes.
 	
 	pages := self cCode: [self cCoerceSimple: pageStructBase to: #'StackPage *']
 				  inSmalltalk:

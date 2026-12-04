@@ -966,7 +966,9 @@ CoInterpreter >> captureJitDomainStackZone [
 	 lastAddress, up to its baseAddress included.
 	 The page structs follow the pages, from a page boundary to the end of their mapping (see
 	 VMStackPages >> initializeStack:numSlots:pageSize:): they take the VM's key, K_VM, while the pages
-	 keep the heap's, K_HEAP."
+	 keep the heap's, K_HEAP.
+	 The VM reads and writes at offsets from the stack and frame pointers the gates accepted, so the zone gets a
+	 guard page on each side: the one between the pages and their structs, and one mapped below the zone."
 
 	<inline: true>
 	self cppIf: JITDOMAIN ifTrue: [
@@ -977,7 +979,11 @@ CoInterpreter >> captureJitDomainStackZone [
 			cCode: [
 				self cCall: 'jitdomainKeyVM' withArguments: {
 					self cCoerceSimple: (stackPages stackPageAt: 0) to: #usqInt.
-					objectMemory getMemoryMap stackPagesEnd } ]
+					objectMemory getMemoryMap stackPagesEnd }.
+				self cCall: 'jitdomainGuardStackZone' withArguments: {
+					objectMemory getMemoryMap stackPagesStart.
+					(self cCoerceSimple: (stackPages stackPageAt: 0) to: #usqInt)
+						- stackPages jitDomainStackGuardBytes } ]
 			inSmalltalk: [] ]
 ]
 

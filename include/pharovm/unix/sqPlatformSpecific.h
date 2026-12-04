@@ -40,6 +40,7 @@ extern void jitdomainKeyHeap(usqInt start, usqInt end);
 extern void jitdomainKeyCode(usqInt start, usqInt end);
 extern void jitdomainKeyGates(usqInt start, usqInt end);
 extern void jitdomainKeyVM(usqInt start, usqInt end);
+extern void jitdomainGuardStackZone(usqInt stackStart, usqInt topGuard);
 extern void jitdomainKeyJitRead(usqInt start, usqInt end);
 extern void jitdomainSealGates(void);
 #endif
