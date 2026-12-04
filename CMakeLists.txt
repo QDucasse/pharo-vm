@@ -56,6 +56,16 @@ option(BUILD_WITH_GRAPHVIZ
 option(VERSION_UPDATE_FROM_GIT
 								"Extract version information from git tags. Default to true. Follow vX.Y.Z-suffix" ON)
 
+# JITDOMAIN (cmake/Linux.cmake) fixes the primitive surface at build time: no FFI, whose primitives make arbitrary
+# native calls, and so no FFI worker on the main thread either. Before config.h is configured.
+if(JITDOMAIN)
+    if(FEATURE_FFI OR PHARO_VM_IN_WORKER_THREAD)
+        message(STATUS "JITDOMAIN: FEATURE_FFI and PHARO_VM_IN_WORKER_THREAD forced OFF")
+    endif()
+    set(FEATURE_FFI OFF)
+    set(PHARO_VM_IN_WORKER_THREAD OFF)
+endif()
+
 
 set(APPNAME			"Pharo"         CACHE STRING                 "VM Application name")
 set(FLAVOUR			"CoInterpreter" CACHE STRING                 "The kind of VM to generate. Possible values: StackVM, CoInterpreter")

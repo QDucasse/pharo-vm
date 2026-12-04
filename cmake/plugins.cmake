@@ -1,5 +1,10 @@
 include(cmake/plugins.macros.cmake)
 
+if(JITDOMAIN)
+    include(cmake/plugins.builtin.cmake)
+    return()
+endif()
+
 add_vm_plugin(FilePlugin TRUE TRUE)
 if(OSX)
     target_link_libraries(FilePlugin PRIVATE "-framework CoreFoundation")

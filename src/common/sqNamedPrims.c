@@ -149,7 +149,13 @@ findInternalFunctionIn(char *functionName, char *pluginName,  sqInt fnameLength,
     }
   }
 
+#if JITDOMAIN
+  /* Machine code chooses the names (the literal of a method it forges): no lookup outside pluginExports */
+  logTrace("not found\n");
+  return NULL;
+#else
   return ioFindExternalFunctionInAccessorDepthInto(functionName, NULL, accessorDepthPtr);
+#endif
 }
 
 
@@ -257,8 +263,14 @@ findAndLoadModule(char *pluginName, sqInt ffiLoad)
 		return NULL;
 
 	logTrace("Looking for plugin %s\n", (pluginName ? pluginName : "<intrinsic>"));
+#if JITDOMAIN
+	/* Machine code chooses the names (the literal of a method it forges): load no library, only the builtin
+	   plugins of pluginExports are modules */
+	handle = NULL;
+#else
 	/* Try to load the module externally */
 	handle = ioLoadModule(pluginName);
+#endif
 	if(ffiLoad) {
 		/* When dealing with the FFI, don't attempt to mess around internally */
 		if(!handle) return NULL;
@@ -418,11 +430,19 @@ ioLoadSymbolOfLengthFromModule(sqInt functionNameIndex, sqInt functionNameLength
 
 	if (functionNameLength > 255)
 		return 0; /* can't cope with those */
+#if JITDOMAIN
+	/* No symbol of the process is reachable by name: there are no FFI modules (see findAndLoadModule) */
+	(void)functionNamePointer;
+	(void)functionName;
+	(void)moduleHandle;
+	return 0;
+#else
 	strncpy(functionName, functionNamePointer, functionNameLength);
 	functionName[functionNameLength] = 0;
 	return moduleHandle
 		? ioFindExternalFunctionIn(functionName, moduleHandle)
 		:  getModuleSymbol(NULL, functionName);
+#endif
 }
 
 /* ioLoadModuleOfLength
