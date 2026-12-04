@@ -210,6 +210,8 @@ Class {
 		'jitDomainResumeStub',
 		'jitDomainStackZoneBottom',
 		'jitDomainStackZoneTop',
+		'jitDomainEdenStart',
+		'jitDomainEdenLimit',
 		'jitDomainThreadPointer',
 		'fixedCodeCursor',
 		'savedMethodZoneBase',
@@ -469,6 +471,8 @@ Cogit class >> declareCVarsIn: aCCodeGenerator [
 		var: #jitDomainResumeStub type: #usqIntptr_t;
 		var: #jitDomainStackZoneBottom type: #usqIntptr_t;
 		var: #jitDomainStackZoneTop type: #usqIntptr_t;
+		var: #jitDomainEdenStart type: #usqIntptr_t;
+		var: #jitDomainEdenLimit type: #usqIntptr_t;
 		var: #jitDomainThreadPointer type: #usqIntptr_t;
 		var: #ceCaptureCStackPointers
 		declareC: 'void (*ceCaptureCStackPointers)(void)';
@@ -6493,6 +6497,38 @@ Cogit >> genCheckStackPointersInGate [
 ]
 
 { #category : 'jitdomain' }
+Cogit >> genCheckFreeStartInGate [
+
+	"Stop unless freeStart lies in eden: jitDomainEdenStart <= freeStart <= jitDomainEdenLimit. Machine code
+	 writes freeStart when it allocates in line, and the VM's allocator writes the next object's header at it,
+	 bounding only the object's end against the scavenge threshold and the eden limit. Runs once the stack and
+	 frame pointers are saved and before the C ones are loaded, so FPReg is free; the C routine sees the frame
+	 pointer in framePointer, and the gate reloads FPReg from it on its way back. Uses RISCTempReg too:
+			ld   fp, freeStart
+			ld   t, jitDomainEdenStart
+			bltu fp, t, stop
+			ld   t, jitDomainEdenLimit
+			bleu fp, t, ok
+		stop:
+			ebreak
+			.word 0x4A440008
+		ok:"
+
+	<option: #JITDOMAIN_GATE_CHECKS>
+	| jumpBelow jumpInRange |
+	self MoveAw: objectMemory freeStartAddress R: FPReg.
+	self MoveAw: self jitDomainEdenStartAddress R: RISCTempReg.
+	self CmpR: RISCTempReg R: FPReg.
+	jumpBelow := self JumpBelow: 0.
+	self MoveAw: self jitDomainEdenLimitAddress R: RISCTempReg.
+	self CmpR: RISCTempReg R: FPReg.
+	jumpInRange := self JumpBelowOrEqual: 0.
+	jumpBelow jmpTarget: (self genJitDomainStop: self jitDomainStopFreeStart).
+	jumpInRange jmpTarget: self Label.
+	^ 0
+]
+
+{ #category : 'jitdomain' }
 Cogit >> genCheckSendNumArgsInGate [
 
 	"Stop unless SendNumArgsReg is at most MaxNumArgs. Machine code passes the argument count of a send in it,
@@ -7381,6 +7417,8 @@ Cogit >> genSmalltalkToCStackSwitch: pushLinkReg [
 	"With JITDOMAIN this runs in a gate, on the stack and frame pointers machine code chose"
 	self cppIf: JITDOMAIN ifTrue: [self genCheckStackPointersInGate].
 	backEnd genSaveStackPointers.
+	"Between the save and the load FPReg is free, which the check uses as scratch"
+	self cppIf: JITDOMAIN_GATE_CHECKS ifTrue: [self genCheckFreeStartInGate].
 	cFramePointerInUse
 		ifTrue: [backEnd genLoadCStackPointers]
 		ifFalse: [backEnd genLoadCStackPointer].
@@ -8286,7 +8324,7 @@ Cogit >> generateTrampolines [
 	
 	methodZoneStart := methodZoneBase.
 	methodLabel address: methodZoneStart.
-	self allocateOpcodes: 80 bytecodes: 0.
+	self allocateOpcodes: self numTrampolineOpcodes bytecodes: 0.
 	hasYoungReferent := false.
 	self cppIf: JITDOMAIN ifTrue: [ self openJitDomainFixedCodeArea ].
 	
@@ -8366,6 +8404,26 @@ Cogit >> getCStackPointer [
 Cogit >> getIsObjectReference [
 	<cmacro>
 	^IsObjectReference
+]
+
+{ #category : 'jitdomain' }
+Cogit >> getJitDomainEdenLimit [
+
+	"The end of eden (see genCheckFreeStartInGate)"
+
+	<api>
+	<returnTypeC: #usqIntptr_t>
+	^ jitDomainEdenLimit
+]
+
+{ #category : 'jitdomain' }
+Cogit >> getJitDomainEdenStart [
+
+	"The start of eden (see genCheckFreeStartInGate)"
+
+	<api>
+	<returnTypeC: #usqIntptr_t>
+	^ jitDomainEdenStart
 ]
 
 { #category : 'jitdomain' }
@@ -9142,6 +9200,17 @@ Cogit >> isTypedVarBaseAccessTo: varAddress at: instructionAddress [
 	^ false
 ]
 
+{ #category : 'initialization' }
+Cogit >> numTrampolineOpcodes [
+
+	"The abstract opcodes generateTrampolines allocates, which each trampoline reuses. The gate checks add a few
+	 instructions and literals to each"
+
+	<inline: false>
+	self cppIf: JITDOMAIN_GATE_CHECKS ifTrue: [ ^ 96 ].
+	^ 80
+]
+
 { #category : 'jitdomain' }
 Cogit >> jitDomainGateAreaSize [
 
@@ -9149,7 +9218,7 @@ Cogit >> jitDomainGateAreaSize [
 	 enilopmarts and the routines called from C. Machine code cannot execute them."
 
 	<inline: true>
-	^ 16 * 1024
+	^ 24 * 1024
 ]
 
 { #category : 'jitdomain' }
@@ -9204,6 +9273,24 @@ Cogit >> jitDomainResumeStub [
 
 	<doNotGenerate>
 	^ jitDomainResumeStub
+]
+
+{ #category : 'jitdomain' }
+Cogit >> jitDomainEdenLimitAddress [
+
+	<returnTypeC: #usqInt>
+	^ self
+		cCode: [ (self addressOf: jitDomainEdenLimit) asUnsignedInteger ]
+		inSmalltalk: [ self simulatedReadWriteVariableAddress: #getJitDomainEdenLimit in: self ]
+]
+
+{ #category : 'jitdomain' }
+Cogit >> jitDomainEdenStartAddress [
+
+	<returnTypeC: #usqInt>
+	^ self
+		cCode: [ (self addressOf: jitDomainEdenStart) asUnsignedInteger ]
+		inSmalltalk: [ self simulatedReadWriteVariableAddress: #getJitDomainEdenStart in: self ]
 ]
 
 { #category : 'jitdomain' }
@@ -9282,6 +9369,15 @@ Cogit >> jitDomainStopReturned [
 
 	<inline: true>
 	^ 3
+]
+
+{ #category : 'jitdomain' }
+Cogit >> jitDomainStopFreeStart [
+
+	"Reason for genJitDomainStop:: freeStart, which machine code writes when it allocates in line, is outside eden"
+
+	<inline: true>
+	^ 8
 ]
 
 { #category : 'jitdomain' }
@@ -12190,11 +12286,25 @@ Cogit >> setInterpreter: aCoInterpreter [
 	trampolineTableIndex := 0.
 	jitDomainUdspBase := 0.
 	jitDomainStackZoneBottom := jitDomainStackZoneTop := 0.
+	jitDomainEdenStart := jitDomainEdenLimit := 0.
 	jitDomainThreadPointer := 0.
 
 	extA := numExtB := extB := 0.
 
 	compilationTrace ifNil: [compilationTrace := self class initializationOptions at: #compilationTrace ifAbsent: [0]]
+]
+
+{ #category : 'jitdomain' }
+Cogit >> setJitDomainEdenStart: start limit: limit [
+
+	"Record eden's bounds for the gates (see genCheckFreeStartInGate). The scavenger sets them once, when the
+	 image is loaded"
+
+	<api>
+	<var: #start type: #usqIntptr_t>
+	<var: #limit type: #usqIntptr_t>
+	jitDomainEdenStart := start.
+	jitDomainEdenLimit := limit
 ]
 
 { #category : 'jitdomain' }

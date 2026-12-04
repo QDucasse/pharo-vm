@@ -959,6 +959,19 @@ CoInterpreter >> captureJitDomainThreadPointer [
 ]
 
 { #category : 'initialization' }
+CoInterpreter >> captureJitDomainEden [
+
+	"The image is loaded, and with it eden's bounds, which do not change afterwards: give them to the gates, which
+	 stop if machine code calls them with freeStart outside (see Cogit >> genCheckFreeStartInGate)"
+
+	<inline: true>
+	self cppIf: JITDOMAIN_GATE_CHECKS ifTrue: [
+		cogit
+			setJitDomainEdenStart: objectMemory scavenger eden start
+			limit: objectMemory scavenger eden limit ]
+]
+
+{ #category : 'initialization' }
 CoInterpreter >> captureJitDomainStackZone [
 
 	"The stack pages are allocated: give their bounds to the gates, which stop if machine code calls them with a

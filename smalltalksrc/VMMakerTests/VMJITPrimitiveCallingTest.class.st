@@ -563,7 +563,7 @@ VMJITPrimitiveCallingTest >> testPrimitiveFailingDoesNotSetErrorCodeInOtherTemp 
 		buildMethod.
 
 	"Initialize the reap primitive code trampoline, with as many opcodes as generateTrampolines gives each"
-	cogit allocateOpcodes: 80 bytecodes: 0.
+	cogit allocateOpcodes: cogit numTrampolineOpcodes bytecodes: 0.
 	cogit generateMissAbortTrampolines.
 	sendTrampolineAddress := self compile: [ cogit RetN: 0 ].
 	cogit ordinarySendTrampolineAt: 0 "num args" put: sendTrampolineAddress.	
@@ -603,7 +603,7 @@ VMJITPrimitiveCallingTest >> testPrimitiveFailingSetsErrorCodeInCorrectTemp [
 		buildMethod.
 
 	"Initialize the reap primitive code trampoline, with as many opcodes as generateTrampolines gives each"
-	cogit allocateOpcodes: 80 bytecodes: 0.
+	cogit allocateOpcodes: cogit numTrampolineOpcodes bytecodes: 0.
 	cogit generateMissAbortTrampolines.
 	sendTrampolineAddress := self compile: [ cogit RetN: 0 ].
 	cogit ordinarySendTrampolineAt: 0 "num args" put: sendTrampolineAddress.	

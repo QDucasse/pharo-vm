@@ -1331,3 +1331,85 @@ VMRISCV64JITDomainExitTest >> testStackZoneHasAGuardPageBelowThePageStructs [
 		assert: (stackPages stackPageAt: interpreter numStkPages - 1) address + (interpreter sizeof: VMStackPage)
 		<= (stackPages minStackAddress + interpreter computeStackZoneSize)
 ]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainExitTest >> freeStartTrampoline [
+
+	"A gate built as compileTrampolineFor:… builds them, around a function that sets ReceiverResultReg to 42.
+	 Answer its thunk"
+
+	| function thunk |
+	function := self fakeCFunction: [ cogit MoveCq: 42 R: ReceiverResultReg ].
+	thunk := cogit
+		gateEntryFor: (self gateWith: [
+			cogit zeroOpcodeIndexForGate.
+			cogit genSmalltalkToCStackSwitch: true.
+			cogit CallFullRT: function.
+			cogit backEnd genLoadStackPointers.
+			cogit PopR: LinkReg.
+			cogit genGateReturn ])
+		called: 'testTrampoline'.
+	cogit methodZone manageFrom: cogit fixedCodeCursor to: memory getMemoryMap codeZoneEnd.
+	^ thunk
+]
+
+{ #category : 'helpers' }
+VMRISCV64JITDomainExitTest >> callThunk: thunk withFreeStart: freeStart [
+
+	"Call thunk from machine code with freeStart set to freeStart. Answer true if the gate ran its C function and
+	 came back with the frame pointer machine code called it with, false if it stopped at an ebreak first"
+
+	| startToEnd middle |
+	startToEnd := self callThunk: thunk.
+	middle := self stackPagesMiddle.
+	"As machine code forges it: the setter's assertions do not apply"
+	memory instVarNamed: #freeStart put: freeStart.
+	"Machine code calls the thunk from the JIT domain, with an empty domain return stack, also after a gate stopped"
+	self hart
+		curdom: cogit jitDomainCode;
+		dsp: self base.
+	machineSimulator
+		receiverRegisterValue: 0;
+		smalltalkStackPointerRegisterValue: middle;
+		framePointerRegisterValue: middle.
+	[ self runFromTo: startToEnd ]
+		on: UnicornError
+		do: [ :e |
+			self assertStoppedFor: cogit jitDomainStopFreeStart.
+			self assert: machineSimulator receiverRegisterValue equals: 0.
+			^ false ].
+	self assert: machineSimulator receiverRegisterValue equals: 42.
+	"The check used FPReg as scratch: the gate reloaded it from framePointer"
+	self assert: machineSimulator framePointerRegisterValue equals: middle.
+	^ true
+]
+
+{ #category : 'tests - gate checks' }
+VMRISCV64JITDomainExitTest >> testTrampolineStopsOnAFreeStartOutsideEden [
+
+	"Under gate checks, every gate checks freeStart against eden's bounds once it saved the stack pointers, in
+	 genSmalltalkToCStackSwitch:"
+
+	| thunk start limit |
+	self jitDomainGateChecks ifFalse: [ ^ self skip ].
+	thunk := self freeStartTrampoline.
+	start := memory scavenger eden start.
+	limit := memory scavenger eden limit.
+	self assert: cogit getJitDomainEdenStart equals: start.
+	self assert: cogit getJitDomainEdenLimit equals: limit.
+
+	self assert: (self callThunk: thunk withFreeStart: start).
+	self assert: (self callThunk: thunk withFreeStart: limit).
+	self deny: (self callThunk: thunk withFreeStart: start - 8).
+	self deny: (self callThunk: thunk withFreeStart: limit + 8).
+	self deny: (self callThunk: thunk withFreeStart: 0).
+	"-8, as the global holds it"
+	self deny: (self callThunk: thunk withFreeStart: (1 << 64) - 8)
+]
+
+{ #category : 'tests - gate checks' }
+VMRISCV64JITDomainExitTest >> testTrampolineWithoutGateChecksDoesNotCheckFreeStart [
+
+	self jitDomainGateChecks ifTrue: [ ^ self skip ].
+	self assert: (self callThunk: self freeStartTrampoline withFreeStart: 0)
+]

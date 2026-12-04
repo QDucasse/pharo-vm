@@ -3720,6 +3720,14 @@ StackInterpreter >> captureJitDomainThreadPointer [
 ]
 
 { #category : 'initialization' }
+StackInterpreter >> captureJitDomainEden [
+
+	"The image is loaded. Only the JIT has something to do: see CoInterpreter"
+
+	<inline: true>
+]
+
+{ #category : 'initialization' }
 StackInterpreter >> captureJitDomainStackZone [
 
 	"The stack pages are allocated. Only the JIT has something to do: see CoInterpreter"
@@ -7492,6 +7500,7 @@ StackInterpreter >> initStackPagesAndInterpret [
 
 	self initStackPages.
 	self captureJitDomainStackZone.
+	self captureJitDomainEden.
 	self captureJitDomainThreadPointer.
 	
 	"Once the stack pages are initialized we can continue to bootstrap the system."

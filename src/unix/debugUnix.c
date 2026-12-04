@@ -66,6 +66,7 @@ void dumpPrimTraceLog();
 # define JITDOMAIN_STOP_ENILOPMART_RETURNED 5
 # define JITDOMAIN_STOP_ARGUMENT_COUNT 6
 # define JITDOMAIN_STOP_SEND_NUM_ARGS 7
+# define JITDOMAIN_STOP_FREE_START 8
 # define JITDOMAIN_SIGCONTEXT_MAGIC 0x4A445347 /* "JDSG" */
 /* The extension records' list starts 520 bytes into the FP state, as __riscv_extra_ext_header lays it out */
 # define RISCV_EXT_HEADER_OFFSET 520
@@ -78,6 +79,8 @@ extern char *codeEntryNameFor(char *address);
 extern sqInt isPCWithinMethodZone(void *address);
 extern usqIntptr_t getJitDomainStackZoneBottom(void);
 extern usqIntptr_t getJitDomainStackZoneTop(void);
+extern usqIntptr_t getJitDomainEdenStart(void);
+extern usqIntptr_t getJitDomainEdenLimit(void);
 
 static char jitDomainFaultReport[1024];
 
@@ -181,6 +184,13 @@ describeJitDomainFault(int sig, siginfo_t *info, ucontext_t *uap)
 			n = snprintf(report, size,
 				"JITDomain: gate %s stopped at %p: send argument count %ld is not between 0 and 15\n",
 				gate, pc, (long)regs[25]);
+			break;
+		case JITDOMAIN_STOP_FREE_START:
+			/* The gate loaded freeStart into FPReg (x8) */
+			n = snprintf(report, size,
+				"JITDomain: gate %s stopped at %p: freeStart %#lx is outside eden [%#lx, %#lx]\n",
+				gate, pc, (unsigned long)regs[8],
+				(unsigned long)getJitDomainEdenStart(), (unsigned long)getJitDomainEdenLimit());
 			break;
 		default:
 			n = snprintf(report, size,

@@ -481,7 +481,7 @@ VMSimpleStackBasedCogitAbstractTest >> getLastAddress [
 { #category : 'running' }
 VMSimpleStackBasedCogitAbstractTest >> initialCodeSize [
 
-	"With JITDOMAIN, the thunks of the trampolines go after a 16 KB gate area"
+	"With JITDOMAIN, the thunks of the trampolines go after a 24 KB gate area"
 	^ self jitDomain
 		ifTrue: [ 64 * 1024 ]
 		ifFalse: [ 4 * 1024 ]
@@ -562,11 +562,11 @@ VMSimpleStackBasedCogitAbstractTest >> jitDomainGateChecks: aBoolean [
 { #category : 'running' }
 VMSimpleStackBasedCogitAbstractTest >> jitDomainReservedCodeSize [
 
-	"With JITDOMAIN the method zone starts after the 16 KB gate area, the fixed code area that follows it on the
+	"With JITDOMAIN the method zone starts after the 24 KB gate area, the fixed code area that follows it on the
 	 next page, and the page setUpCogMethodEntry leaves after it for thunks"
 
 	^ self jitDomain
-		ifTrue: [ 24 * 1024 ]
+		ifTrue: [ 32 * 1024 ]
 		ifFalse: [ 0 ]
 ]
 
@@ -912,6 +912,7 @@ VMSimpleStackBasedCogitAbstractTest >> setUp [
 	self jitDomain ifTrue: [
 		self setUpDomainReturnStack.
 		interpreter captureJitDomainStackZone.
+		interpreter captureJitDomainEden.
 		cogit setJitDomainThreadPointer: self vmThreadPointer.
 		"Tests start machine code directly: it runs in the JIT domain. The simulated VM enters the code it runs
 		 itself in the VM domain (see Cogit >> simulateEnilopmart:numArgs: and simulateLeafCallOf:)"
@@ -921,7 +922,7 @@ VMSimpleStackBasedCogitAbstractTest >> setUp [
 { #category : 'running' }
 VMSimpleStackBasedCogitAbstractTest >> setUpCogMethodEntry [
 	
-	cogit allocateOpcodes: 80 bytecodes: 0 ifFail: [ self error: 'Could not allocate opcodes' ].
+	cogit allocateOpcodes: cogit numTrampolineOpcodes bytecodes: 0 ifFail: [ self error: 'Could not allocate opcodes' ].
 	cogit generateEnilopmarts.
 	self jitDomain ifTrue: [ cogit generateJitDomainPrimitiveGates ].
 	cogit maybeGenerateCheckFeatures.

@@ -24,8 +24,11 @@ UnicornInvalidMemoryAccess >> address: anObject [
 
 { #category : 'testing' }
 UnicornInvalidMemoryAccess >> isFetch [
-	
-	^ self type value anyMask: UcMemoryAccessType UC_MEM_FETCH value
+
+	"The access types are values, not bits: UC_MEM_READ_UNMAPPED shares bits with UC_MEM_FETCH"
+
+	^ { UcMemoryAccessType UC_MEM_FETCH. UcMemoryAccessType UC_MEM_FETCH_UNMAPPED. UcMemoryAccessType UC_MEM_FETCH_PROT }
+		anySatisfy: [ :fetch | fetch value = self type value ]
 ]
 
 { #category : 'accessing' }
