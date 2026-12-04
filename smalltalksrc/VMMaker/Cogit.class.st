@@ -9187,9 +9187,11 @@ Cogit >> isTypedVarBaseAccessTo: varAddress at: instructionAddress [
 	 typed. With JITDOMAIN, below VarBaseReg are the globals machine code reaches, above it those only the gates
 	 reach (see CoInterpreter >> varBaseAddress). The gate area runs in the VM domain, whose ordinary accesses
 	 reach both. The rest of the code zone runs in the JIT domain, which reaches the first only through typed
-	 accesses and must not reach the second at all: stop if it would."
+	 accesses and must not reach the second at all: stop if it would.
+	 Not inlined: inlined into its callers' ifTrue:, the answer false of the build without JITDOMAIN fell through
+	 to their error."
 
-	<inline: true>
+	<inline: false>
 	<var: #varAddress type: #usqInt>
 	<var: #instructionAddress type: #usqInt>
 	self cppIf: JITDOMAIN ifTrue: [
