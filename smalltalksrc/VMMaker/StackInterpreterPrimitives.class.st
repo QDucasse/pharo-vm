@@ -630,6 +630,18 @@ StackInterpreterPrimitives >> marshallUInt8From: argumentArrayOop at: index into
 ]
 
 { #category : 'ffi - helpers' }
+StackInterpreterPrimitives >> addressInExternalAddress: rcvr [
+	"Answer the address held by the ExternalAddress rcvr, for the memory accessor primitives, or 0 to make them fail.
+	 With JITDOMAIN always 0: machine code can call these primitives with a receiver it forged, i.e. read and write
+	 any address in the VM's name, and without FFI nothing needs them. Out of line: an inlined cppIf with two returns
+	 compiles to gotos."
+	<returnTypeC: #'char *'>
+	<inline: false>
+	self cppIf: JITDOMAIN ifTrue: [ ^ 0 ].
+	^ self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr)
+]
+
+{ #category : 'ffi - helpers' }
 StackInterpreterPrimitives >> maybeExternalAddressOf: rcvr startingAt: byteOffset size: byteSize [
 
 "Return an int of the address of the byteSize slot (byte, short, int, whatever) at byteOffset in rcvr.
@@ -1669,7 +1681,7 @@ StackInterpreterPrimitives >> primitiveLoadBoolean8FromExternalAddress [
 	 or: [argumentCount > 1]) ifTrue:
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	value := self uint8AtPointer: bytes + index.
@@ -1711,7 +1723,7 @@ StackInterpreterPrimitives >> primitiveLoadChar16FromExternalAddress [
 	 or: [argumentCount > 1]) ifTrue:
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	value := self uint16AtPointer: bytes + index.
@@ -1753,7 +1765,7 @@ StackInterpreterPrimitives >> primitiveLoadChar32FromExternalAddress [
 	 or: [argumentCount > 1]) ifTrue:
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	value := self uint32AtPointer: bytes + index.
@@ -1795,7 +1807,7 @@ StackInterpreterPrimitives >> primitiveLoadChar8FromExternalAddress [
 	 or: [argumentCount > 1]) ifTrue:
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	value := self uint8AtPointer: bytes + index.
@@ -1839,7 +1851,7 @@ StackInterpreterPrimitives >> primitiveLoadFloat32FromExternalAddress [
 	 or: [argumentCount > 1]) ifTrue:
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	value := self singleFloatAtPointer: bytes + index.
@@ -1883,7 +1895,7 @@ StackInterpreterPrimitives >> primitiveLoadFloat64FromExternalAddress [
 	 or: [argumentCount > 1]) ifTrue:
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	value := self floatAtPointer: bytes + index.
@@ -1925,7 +1937,7 @@ StackInterpreterPrimitives >> primitiveLoadInt16FromExternalAddress [
 	 or: [argumentCount > 1]) ifTrue:
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	value := self int16AtPointer: bytes + index.
@@ -1967,7 +1979,7 @@ StackInterpreterPrimitives >> primitiveLoadInt32FromExternalAddress [
 	 or: [argumentCount > 1]) ifTrue:
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	value := self int32AtPointer: bytes + index.
@@ -2011,7 +2023,7 @@ StackInterpreterPrimitives >> primitiveLoadInt64FromExternalAddress [
 	 or: [argumentCount > 1]) ifTrue:
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	value := self int64AtPointer: bytes + index.
@@ -2053,7 +2065,7 @@ StackInterpreterPrimitives >> primitiveLoadInt8FromExternalAddress [
 	 or: [argumentCount > 1]) ifTrue:
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	value := self int8AtPointer: bytes + index.
@@ -2099,7 +2111,7 @@ StackInterpreterPrimitives >> primitiveLoadPointerFromExternalAddress [
 	 or: [argumentCount > 1]) ifTrue:
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	value := self pointerAtPointer: bytes + index.
@@ -2186,7 +2198,7 @@ StackInterpreterPrimitives >> primitiveLoadUInt16FromExternalAddress [
 	 or: [argumentCount > 1]) ifTrue:
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	value := self uint16AtPointer: bytes + index.
@@ -2228,7 +2240,7 @@ StackInterpreterPrimitives >> primitiveLoadUInt32FromExternalAddress [
 	 or: [argumentCount > 1]) ifTrue:
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	value := self uint32AtPointer: bytes + index.
@@ -2272,7 +2284,7 @@ StackInterpreterPrimitives >> primitiveLoadUInt64FromExternalAddress [
 	 or: [argumentCount > 1]) ifTrue:
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	value := self uint64AtPointer: bytes + index.
@@ -2314,7 +2326,7 @@ StackInterpreterPrimitives >> primitiveLoadUInt8FromExternalAddress [
 	 or: [argumentCount > 1]) ifTrue:
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	value := self uint8AtPointer: bytes + index.
@@ -2980,7 +2992,7 @@ StackInterpreterPrimitives >> primitiveStoreBoolean8IntoExternalAddress [
 	 or: [argumentCount > 2 ]) ifTrue:
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	valueObject = objectMemory trueObject ifTrue: [
@@ -3036,7 +3048,7 @@ StackInterpreterPrimitives >> primitiveStoreChar16IntoExternalAddress [
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
 	value := objectMemory characterValueOf: valueObject.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	self uint16AtPointer: bytes + index put: value.
@@ -3084,7 +3096,7 @@ StackInterpreterPrimitives >> primitiveStoreChar32IntoExternalAddress [
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
 	value := self characterValueOf: valueObject.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	self uint32AtPointer: bytes + index put: value.
@@ -3132,7 +3144,7 @@ StackInterpreterPrimitives >> primitiveStoreChar8IntoExternalAddress [
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
 	value := objectMemory characterValueOf: valueObject.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	self uint8AtPointer: bytes + index put: value.
@@ -3182,7 +3194,7 @@ StackInterpreterPrimitives >> primitiveStoreFloat32IntoExternalAddress [
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
 	value := objectMemory floatValueOf: valueObject.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	self singleFloatAtPointer: bytes + index put: value.
@@ -3232,7 +3244,7 @@ StackInterpreterPrimitives >> primitiveStoreFloat64IntoExternalAddress [
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
 	value := objectMemory floatValueOf: valueObject.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	self floatAtPointer: bytes + index put: value.
@@ -3280,7 +3292,7 @@ StackInterpreterPrimitives >> primitiveStoreInt16IntoExternalAddress [
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
 	value := objectMemory integerValueOf: valueObject.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	self int16AtPointer: bytes + index put: value.
@@ -3332,7 +3344,7 @@ StackInterpreterPrimitives >> primitiveStoreInt32IntoExternalAddress [
 	value := self signed32BitValueOf: valueObject.
 	self failed ifTrue: [ ^ nil ].
 	
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	self int32AtPointer: bytes + index put: value.
@@ -3384,7 +3396,7 @@ StackInterpreterPrimitives >> primitiveStoreInt64IntoExternalAddress [
 	value := self signed64BitValueOf: valueObject.
 	self failed ifTrue: [ ^ nil ].
 	
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	self int64AtPointer: bytes + index put: value.
@@ -3432,7 +3444,7 @@ StackInterpreterPrimitives >> primitiveStoreInt8IntoExternalAddress [
 		[^self primitiveFailFor: PrimErrBadArgument].
 	index := objectMemory integerValueOf: index.
 	value := objectMemory integerValueOf: valueObject.
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	self int8AtPointer: bytes + index put: value.
@@ -3484,7 +3496,7 @@ StackInterpreterPrimitives >> primitiveStorePointerIntoExternalAddress [
 	valueBytes := objectMemory firstBytePointerOfDataObject: valueObject.
 	valueBytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	self pointerAtPointer: bytes + index put: (self pointerAtPointer: valueBytes).
@@ -3571,7 +3583,7 @@ StackInterpreterPrimitives >> primitiveStoreUInt16IntoExternalAddress [
 	value := objectMemory integerValueOf: valueObject.
 	value < 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	self uint16AtPointer: bytes + index put: value.
@@ -3623,7 +3635,7 @@ StackInterpreterPrimitives >> primitiveStoreUInt32IntoExternalAddress [
 	value := self positive32BitValueOf: valueObject.
 	self failed ifTrue: [ ^ nil ].
 	
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	self uint32AtPointer: bytes + index put: value.
@@ -3675,7 +3687,7 @@ StackInterpreterPrimitives >> primitiveStoreUInt64IntoExternalAddress [
 	value := self positive64BitValueOf: valueObject.
 	self failed ifTrue: [ ^ nil ].
 	
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	self uint64AtPointer: bytes + index put: value.
@@ -3727,7 +3739,7 @@ StackInterpreterPrimitives >> primitiveStoreUInt8IntoExternalAddress [
 	value := objectMemory integerValueOf: valueObject.
 	value < 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 
-	bytes := self pointerAtPointer: (objectMemory firstBytePointerOfDataObject: rcvr).
+	bytes := self addressInExternalAddress: rcvr.
 	bytes == 0 ifTrue: [ ^ self primitiveFailFor: PrimErrBadArgument ].
 	
 	self uint8AtPointer: bytes + index put: value.
