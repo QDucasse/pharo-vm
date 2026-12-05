@@ -651,11 +651,28 @@ FilePlugin >> primitiveFileOpenNew [
 
 ]
 
+{ #category : 'private' }
+FilePlugin >> isRange: startIndex count: count within: slotSize [
+	"Whether the count slots from the one-based startIndex lie within slotSize slots. Not startIndex + count - 1 <=
+	 slotSize: with count near 2^64 the sum wraps, and the primitive reads or writes past the end of the array."
+	<inline: true>
+	<var: 'startIndex' type: #'size_t'>
+	<var: 'count' type: #'size_t'>
+	<var: 'slotSize' type: #'size_t'>
+	^ startIndex >= 1 and: [ startIndex - 1 <= slotSize and: [ count <= (slotSize - (startIndex - 1)) ] ]
+]
+
 { #category : 'file primitives' }
 FilePlugin >> primitiveFileRead [
 
 	<export: true>
 	| count startIndex array file slotSize elementSize bytesRead |
+	<var: 'file' type: 'SQFile *'>
+	<var: 'count' type: 'size_t'>
+	<var: 'startIndex' type: 'size_t'>
+	<var: 'slotSize' type: #'size_t'>
+	<var: 'elementSize' type: #'size_t'>
+	<var: 'bytesRead' type: #'size_t'>
 	count := interpreterProxy positiveMachineIntegerValueOf:
 		         (interpreterProxy stackValue: 0).
 	startIndex := interpreterProxy positiveMachineIntegerValueOf:
@@ -667,7 +684,7 @@ FilePlugin >> primitiveFileRead [
 		ifTrue: [ interpreterProxy primitiveFailFor: PrimErrBadArgument ]
 		ifFalse: [ 
 			slotSize := interpreterProxy slotSizeOf: array.
-			(startIndex >= 1 and: [ startIndex + count - 1 <= slotSize ])
+			(self isRange: startIndex count: count within: slotSize)
 				ifTrue: [ 
 					elementSize := slotSize = 0
 						               ifTrue: [ 1 ]
@@ -828,7 +845,7 @@ FilePlugin >> primitiveFileWrite [
 		[^interpreterProxy primitiveFailFor: PrimErrBadArgument].
 
 	slotSize := interpreterProxy slotSizeOf: array.
-	(startIndex >= 1 and: [startIndex + count - 1 <= slotSize]) ifFalse:
+	(self isRange: startIndex count: count within: slotSize) ifFalse:
 		[^interpreterProxy primitiveFailFor: PrimErrBadIndex].
 
 	"Note: adjust startIndex for zero-origin byte indexing"
