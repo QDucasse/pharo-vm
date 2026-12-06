@@ -381,6 +381,17 @@ ioLoadFunctionFromAccessorDepthInto(char *functionName, char *pluginName,
 	ModuleEntry *module;
 	void *function;
 
+#if JITDOMAIN
+	/* Machine code chooses the names looked up here (the literal of a method it forges), so only primitives resolve.
+	   The export tables also hold the plugin protocol this file looks up by name (setInterpreter, initialiseModule...),
+	   C functions for other plugins and the VM's debugging functions: none is a primitive, and called as one each
+	   takes its arguments from whatever registers hold. Slang names every primitive prim..., which tells them apart. */
+	if (functionName && strncmp(functionName, "prim", 4)) {
+		logTrace("Refused %s (module %s): not a primitive machine code may call\n", functionName, pluginName);
+		return 0;
+	}
+#endif
+
 	module = findOrLoadModule(pluginName, 0);
 	if(!module) {
 		/* no module */

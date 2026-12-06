@@ -236,6 +236,13 @@ jitdomainEnable(void)
 	}
 	setMatrices(0);
 
+	/* The kernel ignores keys, so FilePlugin writing /proc/self/mem reaches any page.
+	   Not dumpable, the VM's /proc entries belong to root and a non-root VM cannot open them. */
+	if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0)) {
+		logError("JITDomain: PR_SET_DUMPABLE failed (%s)", strerror(errno));
+		exit(1);
+	}
+
 	allocateKeys();
 	jitdomainEnabled = 1;
 	/* The first page of jitDomainGlobals, below VarBaseReg; the second, the gates' globals, stays K_VM */
