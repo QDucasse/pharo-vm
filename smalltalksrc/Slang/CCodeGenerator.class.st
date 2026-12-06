@@ -4782,8 +4782,10 @@ CCodeGenerator >> shouldIncludeMethodFor: aClass selector: selector [
 	(optionPragmas notEmpty or: [ notOptionPragmas notEmpty ]) ifTrue: [ 
 		^ (optionPragmas allSatisfy: [ :pragma | 
 			   self optionIsTrue: pragma in: aClass ]) and: [ 
-			  notOptionPragmas noneSatisfy: [ :pragma | 
-				  self optionIsTrue: pragma in: aClass ] ] ].
+			  notOptionPragmas noneSatisfy: [ :pragma |
+				  "A compile-time option is true here only to keep the method, guarded by #if !option"
+				  (self defineAtCompileTime: (pragma argumentAt: 1)) not and: [
+					  self optionIsTrue: pragma in: aClass ] ] ] ].
 	^ true
 ]
 

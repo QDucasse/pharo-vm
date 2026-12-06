@@ -1227,6 +1227,7 @@ StackInterpreterPrimitives >> primitiveFFIAllocate [
 	<returnTypeC: #void>
 	<var: #addr type: #'void *'>
 	<export: true>
+	<notOption: #JITDOMAIN>
 	<inline: false>
 
 	byteSize := self stackIntegerValue: 0.
@@ -1246,6 +1247,7 @@ StackInterpreterPrimitives >> primitiveFFIFree [
 	| addr oop |
 	<returnTypeC: #void>
 	<export: true>
+	<notOption: #JITDOMAIN>
 	<inline: false>
 
 	oop  := self stackObjectValue: 0.
@@ -1271,6 +1273,7 @@ StackInterpreterPrimitives >> primitiveFFIIntegerAt [
 	| isSigned byteSize byteOffset rcvr addr value mask valueOop |
 
 	<export: true>
+	<notOption: #JITDOMAIN>
 	<var: 'value' type: #usqLong>
 	<var: 'mask' type: #usqLong>
 	<inline: false>
@@ -1329,6 +1332,7 @@ StackInterpreterPrimitives >> primitiveFFIIntegerAtPut [
 	| isSigned byteSize byteOffset rcvr addr value max valueOop |
 
 	<export: true>
+	<notOption: #JITDOMAIN>
 	<var: 'value' type: #sqLong>
 	<var: 'max' type: #sqLong>
 	<inline: false>
@@ -2128,6 +2132,7 @@ StackInterpreterPrimitives >> primitiveLoadSymbolFromModule [
 	| symbol module moduleHandle address oop symbolString symbolStringSize |
 
 	<export: true>
+	<notOption: #JITDOMAIN>
 	<var: #address type: #'void *'>
 	<var: #symbolString type: #'char *'>
 	
@@ -2558,6 +2563,7 @@ StackInterpreterPrimitives >> primitiveSameThreadCallout [
 	
 	Method primitiveSameThreadCallout checks if the feature is available. If so, it calls the actual implementation: doPrimitiveSameThreadCallout."
 	<export: true>
+	<notOption: #JITDOMAIN>
 	
 	self cppIf: FEATURE_FFI ifTrue: [
 		self doPrimitiveSameThreadCallout.
@@ -3981,6 +3987,7 @@ StackInterpreterPrimitives >> primitiveWorkerCallout [
 	
 	Method primitiveWorkerCallout checks if the feature is available. If so, it calls the actual implementation: doPrimitiveWorkerCallout."
 	<export: true>
+	<notOption: #JITDOMAIN>
 	
 	self cppIf: FEATURE_THREADED_FFI ifTrue: [
 		self doPrimitiveWorkerCallout.
@@ -3994,6 +4001,7 @@ StackInterpreterPrimitives >> primitiveWorkerExtractReturnValue [
 	
 	Method primitiveWorkerExtractReturnValue checks if the feature is available. If so, it calls the actual implementation: doPrimitiveWorkerExtractReturnValue."
 	<export: true>
+	<notOption: #JITDOMAIN>
 	
 	self cppIf: FEATURE_THREADED_FFI ifTrue: [
 		self doPrimitiveWorkerExtractReturnValue.
