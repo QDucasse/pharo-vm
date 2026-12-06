@@ -20,6 +20,7 @@
 
 #include <errno.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -217,6 +218,81 @@ setMatrices(int gatesSealed)
 	}
 }
 
+struct fileMapping {
+	uintptr_t start, end;
+	int prot;
+	unsigned long dev, inode;
+};
+
+/*
+ * A private file mapping shows the file's current contents until the process writes the page: FilePlugin writing
+ * libPharoVMCore.so would rewrite the running VM. Write every page of each loaded ELF object (a file with an
+ * executable mapping) once, so that each holds a private copy the keys protect. Shared file mappings are refused.
+ */
+static void
+privatizeObjectMappings(void)
+{
+	FILE *maps = fopen("/proc/self/maps", "r");
+	struct fileMapping *m = NULL;
+	size_t n = 0, cap = 0, pageSize = getpagesize();
+	char *line = NULL, perms[5];
+	size_t lineSize = 0;
+
+	if (!maps) {
+		logError("JITDomain: cannot open /proc/self/maps (%s)", strerror(errno));
+		exit(1);
+	}
+	while (getline(&line, &lineSize, maps) > 0) {
+		struct fileMapping f;
+		unsigned major, minor;
+
+		if (sscanf(line, "%lx-%lx %4s %*x %x:%x %lu", &f.start, &f.end, perms, &major, &minor, &f.inode) != 6) {
+			logError("JITDomain: cannot parse /proc/self/maps line: %s", line);
+			exit(1);
+		}
+		if (!f.inode)
+			continue;
+		if (perms[3] == 's') {
+			logError("JITDomain: shared file mapping, which the file's writes reach: %s", line);
+			exit(1);
+		}
+		f.dev = (unsigned long)major << 32 | minor;
+		f.prot = (perms[0] == 'r' ? PROT_READ : 0) | (perms[1] == 'w' ? PROT_WRITE : 0)
+			| (perms[2] == 'x' ? PROT_EXEC : 0);
+		if (n == cap && !(m = realloc(m, (cap = cap ? 2 * cap : 64) * sizeof(*m)))) {
+			logError("JITDomain: out of memory reading /proc/self/maps");
+			exit(1);
+		}
+		m[n++] = f;
+	}
+	free(line);
+	fclose(maps);
+
+	for (size_t i = 0; i < n; i++) {
+		int isObject = 0;
+
+		for (size_t j = 0; j < n && !isObject; j++)
+			isObject = m[j].dev == m[i].dev && m[j].inode == m[i].inode && (m[j].prot & PROT_EXEC);
+		/* The gaps ld.so leaves between segments are PROT_NONE: nothing reads them */
+		if (!isObject || m[i].prot == PROT_NONE)
+			continue;
+		if (mprotect((void *)m[i].start, m[i].end - m[i].start, m[i].prot | PROT_READ | PROT_WRITE)) {
+			logError("JITDomain: cannot make [%p, %p) writable to copy it (%s)",
+				(void *)m[i].start, (void *)m[i].end, strerror(errno));
+			exit(1);
+		}
+		for (uintptr_t p = m[i].start; p < m[i].end; p += pageSize)
+			*(volatile char *)p = *(volatile char *)p;
+		if (mprotect((void *)m[i].start, m[i].end - m[i].start, m[i].prot)) {
+			logError("JITDomain: cannot restore the protection of [%p, %p) (%s)",
+				(void *)m[i].start, (void *)m[i].end, strerror(errno));
+			exit(1);
+		}
+		logDebug("JITDomain: private copy of [%p, %p)", (void *)m[i].start, (void *)m[i].end);
+	}
+	free(m);
+}
+
 /* The gate area's routines are generated: the VM domain may no longer write it (see Cogit >> closeJitDomainGateArea) */
 void
 jitdomainSealGates(void)
@@ -235,6 +311,9 @@ jitdomainEnable(void)
 		exit(1);
 	}
 	setMatrices(0);
+
+	/* Before PR_SET_DUMPABLE, which closes /proc/self/maps */
+	privatizeObjectMappings();
 
 	/* The kernel ignores keys, so FilePlugin writing /proc/self/mem reaches any page.
 	   Not dumpable, the VM's /proc entries belong to root and a non-root VM cannot open them. */
