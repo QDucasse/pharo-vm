@@ -1604,11 +1604,16 @@ StackInterpreter class >> primitiveTableString [
 { #category : 'initialization' }
 StackInterpreter class >> primitiveTableStringFor: table [
 	"StackInterpreter initializePrimitiveTable primitiveTableString"
+	| cg |
+	cg := MLVMCCodeGenerator new.
+	cg vmClass: self.
 	^String streamContents:
-		[:s | 
+		[:s |
 		s nextPut: ${.
 		table withIndexDo:
-			[:primSpec :index |
+			[:primSpec :index | | guard |
+			guard := self primitiveTableGuardFor: primSpec codeGenerator: cg.
+			guard ifNotNil: [ s newLine; nextPutAll: '#if '; nextPutAll: guard ].
 			s
 				newLine; tab;
 				nextPutAll: '/* ';
@@ -1619,8 +1624,32 @@ StackInterpreter class >> primitiveTableStringFor: table [
 											ifTrue: ['(void (*)(void))0']
 											ifFalse: [primSpec]]
 								ifFalse: ['(void (*)(void))', primSpec printString]);
-				nextPut: $,].
+				nextPut: $,.
+			guard ifNotNil:
+				[s
+					newLine; nextPutAll: '#else';
+					newLine; tab; nextPutAll: '/* '; print: index - 1; nextPutAll: ' */ (void (*)(void))0,';
+					newLine; nextPutAll: '#endif']].
 			s cr; nextPutAll: ' 0 }']
+]
+
+{ #category : 'initialization' }
+StackInterpreter class >> primitiveTableGuardFor: primSpec codeGenerator: cg [
+	"Answer the C condition under which the primitive primSpec is compiled, from its option: and notOption:
+	 pragmas naming options decided at compile time, or nil if it always is. The table entry needs the same
+	 condition as the function: a primitive marked <notOption: #JITDOMAIN> is not compiled under JITDOMAIN."
+	| class pragmas |
+	(primSpec isSymbol and: [primSpec ~~ #primitiveFail]) ifFalse: [^nil].
+	class := self primitivesClass whichClassIncludesSelector: primSpec.
+	class ifNil: [^nil].
+	pragmas := (class >> primSpec) pragmas select:
+		[:pragma |
+		(#(option: notOption:) includes: pragma selector)
+		 and: [cg defineAtCompileTime: (pragma argumentAt: 1)]].
+	pragmas isEmpty ifTrue: [^nil].
+	^' && ' join: (pragmas collect:
+		[:pragma |
+		(pragma selector == #notOption: ifTrue: ['!'] ifFalse: ['']), (pragma argumentAt: 1)])
 ]
 
 { #category : 'accessing class hierarchy' }
