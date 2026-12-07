@@ -13218,12 +13218,16 @@ SpurMemoryManager >> tenuringThreshold [
 
 { #category : 'accessing' }
 SpurMemoryManager >> tenuringThreshold: threshold [
-	"c.f. tenuringThreshold"
+	"c.f. tenuringThreshold. With JITDOMAIN the proportion stays at most 1, keeping the threshold inside past space:
+	 machine code can set it (primitiveVMParameter)"
+	| proportion |
+	<var: #proportion type: #double>
 	threshold < 0 ifTrue:
 		[^PrimErrBadArgument].
-	scavenger scavengerTenuringProportionToKeepInPastSpace:
-		(threshold * self averageObjectSizeInBytes) asFloat
+	proportion := (threshold * self averageObjectSizeInBytes) asFloat
 		/ scavenger pastSpaceBytes asFloat.
+	self cppIf: JITDOMAIN ifTrue: [ proportion > 1.0 ifTrue: [ proportion := 1.0 ] ].
+	scavenger scavengerTenuringProportionToKeepInPastSpace: proportion.
 	^0
 ]
 

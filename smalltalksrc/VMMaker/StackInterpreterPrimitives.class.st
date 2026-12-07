@@ -3948,6 +3948,11 @@ StackInterpreterPrimitives >> primitiveVMParameter [
 		 result := self primitiveGetVMParameter: index.
 		 ^self methodReturnValue: (result ifNil: [objectMemory nilObject])].
 
+	"With JITDOMAIN machine code may not set the sizes, limits and thresholds the VM computes addresses from. The
+	 image sets the tenuring threshold at start-up (6), which only steers what the scavenger tenures and is clamped
+	 to past space (see SpurMemoryManager >> tenuringThreshold:)"
+	self cppIf: JITDOMAIN ifTrue: [
+		index = 6 ifFalse: [ ^ self primitiveFailFor: PrimErrUnsupported ] ].
 	"write a VM parameter"
 	self primitiveSetVMParameter: index arg: self stackTop
 ]

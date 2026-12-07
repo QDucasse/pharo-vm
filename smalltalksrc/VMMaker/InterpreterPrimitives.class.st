@@ -1960,6 +1960,9 @@ InterpreterPrimitives >> primitiveImageName [
 
 	| s sz sCRIfn okToRename |
 	<var: #sCRIfn type: 'void *'>
+	"With JITDOMAIN machine code may not choose where primitiveSnapshot would write"
+	self cppIf: JITDOMAIN ifTrue: [
+		argumentCount = 1 ifTrue: [ ^ self primitiveFailFor: PrimErrUnsupported ] ].
 	argumentCount = 1 ifTrue: [
 		"If the security plugin can be loaded, use it to check for rename permission.
 		If not, assume it's ok"
