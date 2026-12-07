@@ -849,6 +849,7 @@ StackInterpreterPrimitives >> primitiveContextSize [
 
 { #category : 'indexing primitives' }
 StackInterpreterPrimitives >> primitiveContextXray [
+	<notOption: #JITDOMAIN>
 	"Lift the veil from a context and answer an integer describing its interior state.
 	 Used for e.g. VM tests so they can verify they're testing what they think they're testing.
 	 0 implies a vanilla heap context.
@@ -871,6 +872,7 @@ StackInterpreterPrimitives >> primitiveContextXray [
 
 { #category : 'plugin primitives' }
 StackInterpreterPrimitives >> primitiveDoNamedPrimitiveWithArgs [
+	<notOption: #JITDOMAIN>
 
 	"Simulate an primitiveExternalCall invocation (e.g. for the Debugger).  Do not cache anything.
 	 e.g. ContextPart>>tryNamedPrimitiveIn: aCompiledMethod for: aReceiver withArgs: arguments"
@@ -966,6 +968,7 @@ StackInterpreterPrimitives >> primitiveDoNamedPrimitiveWithArgs [
 
 { #category : 'control primitives' }
 StackInterpreterPrimitives >> primitiveDoPrimitiveWithArgs [
+	<notOption: #JITDOMAIN>
 	"Implement either ProtoObject>>tryPrimitive: primIndex withArgs: argArray
 	 or Context>>receiver: anObject tryPrimitive: primIndex withArgs: argArray.
 	 If this primitive fails, arrange that its error code is a negative integer, to
@@ -2390,6 +2393,7 @@ StackInterpreterPrimitives >> primitiveLongRunningPrimitiveSemaphore [
 
 { #category : 'perm - space' }
 StackInterpreterPrimitives >> primitiveMoveToPermSpace [
+	<notOption: #JITDOMAIN>
 
 	| rcvr permObject |
 	rcvr := self stackTop.
@@ -2405,12 +2409,14 @@ StackInterpreterPrimitives >> primitiveMoveToPermSpace [
 
 { #category : 'perm - space' }
 StackInterpreterPrimitives >> primitiveMoveToPermSpaceAllOldObjects [
+	<notOption: #JITDOMAIN>
 	
 	objectMemory moveToPermSpaceAllOldObjects
 ]
 
 { #category : 'perm - space' }
 StackInterpreterPrimitives >> primitiveMoveToPermSpaceInBulk [
+	<notOption: #JITDOMAIN>
 
 	| rcvr |
 	rcvr := self stackTop.
@@ -3974,6 +3980,7 @@ StackInterpreterPrimitives >> primitiveVoidReceiver [
 
 { #category : 'system control primitives' }
 StackInterpreterPrimitives >> primitiveVoidVMState [
+	<notOption: #JITDOMAIN>
 	"Void all internal VM state in the stack and machine code zones"
 	| activeContext |
 	self push: instructionPointer.

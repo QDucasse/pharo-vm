@@ -83,6 +83,7 @@ CoInterpreterPrimitives >> primitiveCollectCogCodeConstituents [
 
 { #category : 'indexing primitives' }
 CoInterpreterPrimitives >> primitiveContextXray [
+	<notOption: #JITDOMAIN>
 	"Lift the veil from a context and answer an integer describing its interior state.
 	 Used for e.g. VM tests so they can verify they're testing what they think they're testing.
 	 0 implies a vanilla heap context.
@@ -205,6 +206,7 @@ CoInterpreterPrimitives >> primitiveMethodPCData [
 
 { #category : 'method introspection primitives' }
 CoInterpreterPrimitives >> primitiveMethodProfilingData [
+	<notOption: #JITDOMAIN>
 	<export: true>
 	| methodReceiver data |
 	argumentCount ~= 0 ifTrue:
@@ -222,6 +224,7 @@ CoInterpreterPrimitives >> primitiveMethodProfilingData [
 
 { #category : 'indexing primitives' }
 CoInterpreterPrimitives >> primitiveMethodXray [
+	<notOption: #JITDOMAIN>
 
 	"Lift the veil from a method and answer an integer describing the interior state
 	 of its machine code.
@@ -399,6 +402,7 @@ CoInterpreterPrimitives >> primitiveSignal [
 
 { #category : 'system control primitives' }
 CoInterpreterPrimitives >> primitiveSnapshot [
+	<notOption: #JITDOMAIN>
 	"Save a normal snapshot under the same name as it was loaded
 	 unless it has been renamed by the last primitiveImageName.
 
@@ -594,6 +598,7 @@ CoInterpreterPrimitives >> primitiveTerminateTo [
 
 { #category : 'system control primitives' }
 CoInterpreterPrimitives >> primitiveVoidVMState [
+	<notOption: #JITDOMAIN>
 	"Void all internal VM state in the stack and machine code zones
 
 	 Override to jump to the interpreter because the machine code zone is now void."
@@ -607,6 +612,7 @@ CoInterpreterPrimitives >> primitiveVoidVMState [
 
 { #category : 'system control primitives' }
 CoInterpreterPrimitives >> primitiveVoidVMStateForMethod [
+	<notOption: #JITDOMAIN>
 	"The receiver (or first argument) must be a compiledMethod.  The optional (or second) argument must be a
 	 boolean. Clear all VM state associated with the method, including any machine code, or machine code pcs
 	 in context objects.  If the optional boolean argument is false do not scan the heap looking for contexts."

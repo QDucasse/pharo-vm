@@ -253,6 +253,7 @@ FilePlugin >> pointerFrom: pointerByteArray [
 
 { #category : 'file primitives' }
 FilePlugin >> primitiveConnectToFile [
+	<notOption: #JITDOMAIN>
 	"Connect to the file with the supplied FILE* and writeFlag.
 	FILE* must be supplied in a byte object (ByteArray) with the platform address size.
 	writeFlag must be a boolean and compatible with the existing file access."
@@ -272,6 +273,7 @@ FilePlugin >> primitiveConnectToFile [
 
 { #category : 'file primitives' }
 FilePlugin >> primitiveConnectToFileDescriptor [
+	<notOption: #JITDOMAIN>
 	"Connect to the existing file identified by fileDescriptor.
 	fileDescriptor must be an integer.
 	writeFlag is aboolean indicating whether to open in read or write mode and must be compatible with the existing file access."
@@ -407,6 +409,7 @@ FilePlugin >> primitiveDirectoryEntry [
 
 { #category : 'directory primitives' }
 FilePlugin >> primitiveDirectoryGetMacTypeAndCreator [
+	<notOption: #JITDOMAIN>
 
 	| creatorString typeString fileName creatorStringIndex typeStringIndex fileNameIndex fileNameSize |
 	<var: 'creatorStringIndex' type: 'char *'>
@@ -501,6 +504,7 @@ FilePlugin >> primitiveDirectoryLookup [
 
 { #category : 'directory primitives' }
 FilePlugin >> primitiveDirectorySetMacTypeAndCreator [
+	<notOption: #JITDOMAIN>
 
 	| creatorString typeString fileName creatorStringIndex typeStringIndex fileNameIndex fileNameSize |
 	<var: 'creatorStringIndex' type: 'char *'>

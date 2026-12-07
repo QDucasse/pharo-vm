@@ -1238,6 +1238,7 @@ InterpreterPrimitives >> primitiveConstantFillSpur [
 
 { #category : 'object access primitives' }
 InterpreterPrimitives >> primitiveCopyObject [
+	<notOption: #JITDOMAIN>
 	"Primitive. Copy the state of the receiver from the argument. 
 		Fail if receiver and argument are of a different class.
 		Fail if the receiver or argument are contexts (because of context-to-stack mapping).
@@ -1632,6 +1633,7 @@ InterpreterPrimitives >> primitiveFlushCache [
 
 { #category : 'plugin primitives' }
 InterpreterPrimitives >> primitiveFlushExternalPrimitives [
+	<notOption: #JITDOMAIN>
 	"Primitive. Flush all the existing external primitives in the image thus forcing a reload on next invokation."
 	self flushExternalPrimitives
 ]
@@ -3659,6 +3661,7 @@ InterpreterPrimitives >> primitiveSmallFloatTruncated [
 
 { #category : 'system control primitives' }
 InterpreterPrimitives >> primitiveSnapshot [
+	<notOption: #JITDOMAIN>
 	"save a normal snapshot under the same name as it was loaded unless it has been renamed by the last primitiveImageName"
 	<inline: false>
 	self snapshot
@@ -4024,6 +4027,7 @@ InterpreterPrimitives >> primitiveUTCMicrosecondClock [
 
 { #category : 'plugin primitives' }
 InterpreterPrimitives >> primitiveUnloadModule [
+	<notOption: #JITDOMAIN>
 	"Primitive. Unload the module with the given name."
 	"Reloading of the module will happen *later* automatically, when a 
 	 function from it is called. This is ensured by invalidating current sessionID."
