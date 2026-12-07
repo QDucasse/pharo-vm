@@ -6,7 +6,6 @@ extern sqExport os_exports[];
 extern sqExport FilePlugin_exports[];
 extern sqExport FileAttributesPlugin_exports[];
 extern sqExport LargeIntegers_exports[];
-extern sqExport MiscPrimitivePlugin_exports[];
 extern sqExport LocalePlugin_exports[];
 #endif
 
@@ -17,7 +16,6 @@ sqExport *pluginExports[] = {
 	FilePlugin_exports,
 	FileAttributesPlugin_exports,
 	LargeIntegers_exports,
-	MiscPrimitivePlugin_exports,
 	LocalePlugin_exports,
 #endif
 //	SecurityPlugin_exports,

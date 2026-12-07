@@ -28,9 +28,10 @@ macro(add_vm_builtin_plugin NAME GENERATED)
         INCLUDE_DIRECTORIES "${${NAME}_INCLUDES}")
 endmacro()
 
-# The plugins a headless image loads to start and evaluate code
+# The plugins a headless image loads to start and evaluate code. Not MiscPrimitivePlugin: it bounds its string and
+# bitmap loops by sizes from object headers, which machine code forges, and each of its primitives falls back to the
+# Smalltalk method it was translated from.
 add_vm_builtin_plugin(FilePlugin TRUE)
 add_vm_builtin_plugin(FileAttributesPlugin FALSE FilePlugin)
 add_vm_builtin_plugin(LargeIntegers FALSE)
-add_vm_builtin_plugin(MiscPrimitivePlugin FALSE)
 add_vm_builtin_plugin(LocalePlugin FALSE)
