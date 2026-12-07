@@ -1159,24 +1159,40 @@ stringFromCString(const char *aCString)
 #ifdef SQUEAK_BUILTIN_PLUGIN
 
 static char _m[] = "FileAttributesPlugin";
+/* With JITDOMAIN, no directory handles (they keep a C pointer in a heap object, which machine code forges) and no
+   changes of mode or owner */
 void* FileAttributesPlugin_exports[][3] = {
 	{(void*)_m, "getModuleName", (void*)getModuleName},
 	{(void*)_m, "initialiseModule", (void*)initialiseModule},
+#if !JITDOMAIN
 	{(void*)_m, "primitiveChangeMode\000\000", (void*)primitiveChangeMode},
+#endif /* !JITDOMAIN */
+#if !JITDOMAIN
 	{(void*)_m, "primitiveChangeOwner\000\000", (void*)primitiveChangeOwner},
+#endif /* !JITDOMAIN */
+#if !JITDOMAIN
 	{(void*)_m, "primitiveClosedir\000\000", (void*)primitiveClosedir},
+#endif /* !JITDOMAIN */
 	{(void*)_m, "primitiveFileAttribute\000\000", (void*)primitiveFileAttribute},
 	{(void*)_m, "primitiveFileAttributes\000\001", (void*)primitiveFileAttributes},
 	{(void*)_m, "primitiveFileExists\000\000", (void*)primitiveFileExists},
 	{(void*)_m, "primitiveFileMasks\000\377", (void*)primitiveFileMasks},
 	{(void*)_m, "primitiveLogicalDrives\000\377", (void*)primitiveLogicalDrives},
+#if !JITDOMAIN
 	{(void*)_m, "primitiveOpendir\000\000", (void*)primitiveOpendir},
+#endif /* !JITDOMAIN */
 	{(void*)_m, "primitivePathMax\000\377", (void*)primitivePathMax},
 	{(void*)_m, "primitivePlatToStPath\000\000", (void*)primitivePlatToStPath},
+#if !JITDOMAIN
 	{(void*)_m, "primitiveReaddir\000\000", (void*)primitiveReaddir},
+#endif /* !JITDOMAIN */
+#if !JITDOMAIN
 	{(void*)_m, "primitiveRewinddir\000\000", (void*)primitiveRewinddir},
+#endif /* !JITDOMAIN */
 	{(void*)_m, "primitiveStToPlatPath\000\000", (void*)primitiveStToPlatPath},
+#if !JITDOMAIN
 	{(void*)_m, "primitiveSymlinkChangeOwner\000\000", (void*)primitiveSymlinkChangeOwner},
+#endif /* !JITDOMAIN */
 	{(void*)_m, "primitiveVersionString\000\377", (void*)primitiveVersionString},
 	{(void*)_m, "setInterpreter", (void*)setInterpreter},
 	{NULL, NULL, NULL}
