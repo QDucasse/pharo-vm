@@ -7949,9 +7949,12 @@ StackInterpreter >> ioFilename: aCharBuffer fromString: aFilenameString ofLength
 Note the resolveAliases flag - this is an awful artefact of OSX and Apples demented alias handling. When opening a file, the flag must be  true, when closing or renaming it must be false. Sigh."
 	<var: #aCharBuffer type: #'char *'>
 	<var: #aFilenameString type: #'char *'>
-	self cCode:'sqGetFilenameFromString(aCharBuffer, aFilenameString, filenameLength, aBoolean)'
+	"Answer the helper's status: FilePlugin fails the primitive when a link cannot be resolved"
+	<returnTypeC: #sqInt>
+	^self cCode:'sqGetFilenameFromString(aCharBuffer, aFilenameString, filenameLength, aBoolean)'
 		inSmalltalk:["this doesn't translate well in Smalltalk since we know how long strings are rather than considering them terminated by a 0 char. Do the best we can"
-			aCharBuffer replaceFrom:1 to: filenameLength with: aFilenameString]
+			aCharBuffer replaceFrom:1 to: filenameLength with: aFilenameString.
+			0]
 ]
 
 { #category : 'primitive support' }

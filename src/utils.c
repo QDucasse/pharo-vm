@@ -391,7 +391,7 @@ sqGetFilenameFromString(char * aCharBuffer, char * aFilenameString, sqInt filena
 	            else {
                     char *lastSeparator = strrchr(aCharBuffer,'/');
                     char *append = lastSeparator ? lastSeparator + 1 : aCharBuffer;
-                    if (append - aCharBuffer + strlen(linkbuf) > PATH_MAX)
+                    if (append - aCharBuffer + strlen(linkbuf) >= PATH_MAX) /* callers' buffers hold PATH_MAX bytes */
                         return -1; /* path too long */
                     strcpy(append,linkbuf);
 	            }
