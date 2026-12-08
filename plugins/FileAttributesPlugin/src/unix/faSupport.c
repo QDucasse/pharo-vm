@@ -17,8 +17,8 @@ sqInt faSetStDir(fapath *aFaPath, char *pathName, int len)
 {
 sqInt	status;
 
-	/* Set the St encoded path and ensure trailing delimiter */
-	if (len+1 >= FA_PATH_MAX)
+	/* Set the St encoded path and ensure trailing delimiter. An empty path has no last character to check */
+	if (len <= 0 || len+1 >= FA_PATH_MAX)
 		return interpreterProxy->primitiveFailForOSError(FA_STRING_TOO_LONG);
 	memcpy(aFaPath->path, pathName, len);
 	if (aFaPath->path[len-1] != PATH_SEPARATOR)
@@ -122,13 +122,13 @@ sqInt	status;
 
 sqInt faSetPlatPathOop(fapath *aFaPath, sqInt pathNameOop)
 {
-int	len;
+sqInt	len;
 char	*bytePtr;
 sqInt	status;
 
 	len = interpreterProxy->stSizeOf(pathNameOop);
 	bytePtr = interpreterProxy->arrayValueOf(pathNameOop);
-	if (len >= FA_PATH_MAX)
+	if (len < 0 || len >= FA_PATH_MAX) /* an sqInt: a forged size may be negative or past 2^31 */
 		return interpreterProxy->primitiveFailForOSError(FA_STRING_TOO_LONG);
 	memcpy(aFaPath->uxpath, bytePtr, len);
 	aFaPath->uxpath[len] = 0;

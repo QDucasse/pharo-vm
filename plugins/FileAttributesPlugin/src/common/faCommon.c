@@ -68,28 +68,34 @@ sqInt faInvalidateSessionId(int *sessionId)
 
 
 
+/* The size is checked as an sqInt before it becomes an int: the header it comes from is forgeable, and a size of
+   2^32 - 1 would truncate to -1, pass the callee's bound and reach memcpy as SIZE_MAX */
 sqInt faSetStDirOop(fapath *aFaPath, sqInt pathNameOop)
 {
-int	len;
+sqInt	len;
 char	*pathName;
 
 
 	len = interpreterProxy->stSizeOf(pathNameOop);
+	if (len < 0 || len >= FA_PATH_MAX)
+		return interpreterProxy->primitiveFailForOSError(FA_STRING_TOO_LONG);
 	pathName = interpreterProxy->arrayValueOf(pathNameOop);
-	return faSetStDir(aFaPath, pathName, len);
+	return faSetStDir(aFaPath, pathName, (int)len);
 }
 
 
 
 sqInt faSetStPathOop(fapath *aFaPath, sqInt pathNameOop)
 {
-int		len;
+sqInt	len;
 char	*pathName;
 
 
 	len = interpreterProxy->stSizeOf(pathNameOop);
+	if (len < 0 || len >= FA_PATH_MAX)
+		return interpreterProxy->primitiveFailForOSError(FA_STRING_TOO_LONG);
 	pathName = interpreterProxy->arrayValueOf(pathNameOop);
-	return faSetStPath(aFaPath, pathName, len);
+	return faSetStPath(aFaPath, pathName, (int)len);
 }
 
 
