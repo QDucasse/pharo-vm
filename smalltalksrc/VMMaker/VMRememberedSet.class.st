@@ -102,19 +102,18 @@ VMRememberedSet >> emptyRememberedSet [
 { #category : 'store check' }
 VMRememberedSet >> forgetObject: objOop [
 
+	"Remove objOop only if it is in the set: its remembered bit lives in its header, which machine code can forge, and
+	 dropping another entry would hide that object's young referents from the scavenger, or, in an empty set, make the
+	 size negative"
+	| index |
 	self assert: rememberedSetSize > 0.
 	self assert: (manager isRemembered: objOop).
 	manager setIsRememberedOf: objOop to: false.
-	objOop = (rememberedSetArray at: rememberedSetSize - 1) ifFalse:
-		[| index |
-		 index := 0.
-		 [index < rememberedSetSize] whileTrue:
-			[objOop = (rememberedSetArray at: index)
-				ifTrue:
-					[rememberedSetArray at: index put: (rememberedSetArray at: rememberedSetSize - 1).
-					 index := rememberedSetSize]
-				ifFalse: [index := index + 1]]].
-				
+	index := rememberedSetSize - 1.
+	[index >= 0 and: [objOop ~= (rememberedSetArray at: index)]] whileTrue:
+		[index := index - 1].
+	index < 0 ifTrue: [^self].
+	rememberedSetArray at: index put: (rememberedSetArray at: rememberedSetSize - 1).
 	self setRememberedSetSize: rememberedSetSize - 1.
 
 	self assert: rememberedSetSize >= 0

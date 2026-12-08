@@ -24,6 +24,29 @@ VMSpurRememberedSetTest >> testFreeRememberedOldObjectShouldForgetIt [
 
 ]
 
+{ #category : 'tests - from old to new' }
+VMSpurRememberedSetTest >> testForgetObjectNotInSetShouldKeepTheSet [
+
+	| first second forged rememberedSet |
+	"Two old objects referencing a young one are in the set"
+	first := self newOldSpaceObjectWithSlots: 1.
+	second := self newOldSpaceObjectWithSlots: 1.
+	memory storePointer: 0 ofObject: first withValue: self newZeroSizedObject.
+	memory storePointer: 0 ofObject: second withValue: self newZeroSizedObject.
+	rememberedSet := memory getFromOldSpaceRememberedSet.
+	self assert: rememberedSet rememberedSetSize equals: 2.
+
+	"A third has its remembered bit set without being in the set, as in a forged header"
+	forged := self newOldSpaceObjectWithSlots: 1.
+	memory setIsRememberedOf: forged to: true.
+	rememberedSet forgetObject: forged.
+
+	self assert: rememberedSet rememberedSetSize equals: 2.
+	self assert: (rememberedSet isInRememberedSet: first).
+	self assert: (rememberedSet isInRememberedSet: second).
+	self deny: (memory isRemembered: forged)
+]
+
 { #category : 'tests - from old to perm' }
 VMSpurRememberedSetTest >> testMoveToPermSpaceObjectWithOldObjectShouldNotUseNewRememberedSet [
 
