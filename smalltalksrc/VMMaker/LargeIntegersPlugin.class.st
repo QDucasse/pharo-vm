@@ -736,10 +736,12 @@ LargeIntegersPlugin >> digit: anOop Lshift: shiftCount [
 		[interpreterProxy primitiveFailFor: PrimErrNoMemory.
 		 ^nil].
 	newDigitLen := newByteLen + 3 // 4.
+	"Shift only the digits up to the high bit: newOop is sized from it, and a non-normalized anOop has zero digits
+	 above it that would be written past newOop's end"
 	self
 		cDigitLshift: shiftCount
 		from: (self pointerToFirstDigitOfLargeInt: anOop)
-		len: oldDigitLen
+		len: highBit + 31 // 32
 		to: (self pointerToFirstDigitOfLargeInt: newOop)
 		len: newDigitLen.
 	^ newOop

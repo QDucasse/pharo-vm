@@ -645,7 +645,8 @@ digitLshift(sqInt anOop, sqInt shiftCount)
 	}
 	rshift = 32 - bitShift;
 	carry = 0;
-	limit = oldDigitLen - 1;
+	/* Up to the high bit only: newOop is sized from it, and a non-normalized anOop has zero digits above it */
+	limit = ((highBit + 0x1F) / 32) - 1;
 	for (i = 0; i <= limit; i += 1) {
 		digit = SQ_SWAP_4_BYTES_IF_BIGENDIAN((pFrom[i]));
 		pTo[i + digitShift] = (SQ_SWAP_4_BYTES_IF_BIGENDIAN(((carry | (((usqInt)(digit) << bitShift))) & 0xFFFFFFFFU)));
