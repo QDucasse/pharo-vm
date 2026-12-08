@@ -359,7 +359,7 @@ ioLoadExternalFunctionOfLengthFromModuleOfLength
 	char functionName[256];
 	char moduleName[256];
 
-	if(functionNameLength > 255 || moduleNameLength > 255)
+	if((usqInt)functionNameLength > 255 || (usqInt)moduleNameLength > 255)
 		return 0; /* can't cope with those */
 	strncpy(functionName, functionNamePointer, functionNameLength);
 	functionName[functionNameLength] = 0;
@@ -420,7 +420,8 @@ ioLoadExternalFunctionOfLengthFromModuleOfLengthAccessorDepthInto
 	char functionName[256];
 	char moduleName[256];
 
-	if(functionNameLength > 255 || moduleNameLength > 255)
+	/* Unsigned: a byte object with no slots and an odd format (forged) has a negative length */
+	if((usqInt)functionNameLength > 255 || (usqInt)moduleNameLength > 255)
 		return 0; /* can't cope with those */
 	strncpy(functionName, functionNamePointer, functionNameLength);
 	functionName[functionNameLength] = 0;
@@ -439,7 +440,7 @@ ioLoadSymbolOfLengthFromModule(sqInt functionNameIndex, sqInt functionNameLength
 	char *functionNamePointer = pointerForOop((usqInt)functionNameIndex);
 	char functionName[256];
 
-	if (functionNameLength > 255)
+	if ((usqInt)functionNameLength > 255)
 		return 0; /* can't cope with those */
 #if JITDOMAIN
 	/* No symbol of the process is reachable by name: there are no FFI modules (see findAndLoadModule) */
@@ -469,7 +470,7 @@ ioLoadModuleOfLength(sqInt moduleNameIndex, sqInt moduleNameLength)
 	char moduleName[256];
 	sqInt i;
 
-	if(moduleNameLength > 255) return 0; /* can't cope with those */
+	if((usqInt)moduleNameLength > 255) return 0; /* can't cope with those */
 	for(i=0; i< moduleNameLength; i++)
 		moduleName[i] = moduleNamePointer[i];
 	moduleName[moduleNameLength] = 0;
@@ -561,7 +562,7 @@ ioUnloadModuleOfLength(sqInt moduleNameIndex, sqInt moduleNameLength)
 	char moduleName[256];
 	sqInt i;
 
-	if(moduleNameLength > 255) return 0; /* can't cope with those */
+	if((usqInt)moduleNameLength > 255) return 0; /* can't cope with those */
 	for(i=0; i< moduleNameLength; i++)
 		moduleName[i] = moduleNamePointer[i];
 	moduleName[moduleNameLength] = 0;

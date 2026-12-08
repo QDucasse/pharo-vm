@@ -1176,11 +1176,11 @@ StackInterpreterPrimitives >> primitiveExternalCall [
 		ifTrue: [ moduleLength := 0 ]
 		ifFalse: [ 
 			(objectMemory isBytes: moduleName) ifFalse: [ 
-				self primitiveFailFor: PrimErrBadMethod ].
+				^ self primitiveFailFor: PrimErrBadMethod ].
 			moduleLength := objectMemory lengthOf: moduleName ].
 	functionName := objectMemory fetchPointer: 1 ofObject: lit.
 	(objectMemory isBytes: functionName) ifFalse: [ 
-		self primitiveFailFor: PrimErrBadMethod ].
+		^ self primitiveFailFor: PrimErrBadMethod ].
 	functionLength := objectMemory lengthOf: functionName.
 
 	"Spur needs to know the primitive's accessorDepth which is stored in the third slot of the first literal."
